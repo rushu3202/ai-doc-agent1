@@ -1,9 +1,12 @@
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
+import { createRequire } from "module";
 import multer from "multer";
-import * as pdfParse from "pdf-parse";
 import mammoth from "mammoth";
 import { storage } from "./storage";
+
+const require = createRequire(import.meta.url);
+const pdfParse = require("pdf-parse");
 import {
   summarizeDocument,
   rewriteText,
@@ -106,14 +109,19 @@ export async function registerRoutes(
   // Get document by ID
   app.get("/api/documents/:id", async (req: Request, res: Response) => {
     try {
-      const document = await storage.getDocument(req.params.id);
+      const { id } = req.params;
+      if (!id || typeof id !== "string") {
+        return res.status(400).json({ error: "Invalid document ID" });
+      }
+      
+      const document = await storage.getDocument(id);
       if (!document) {
-        return res.status(404).send("Document not found");
+        return res.status(404).json({ error: "Document not found" });
       }
       res.json(document);
     } catch (error) {
       console.error("Get document error:", error);
-      res.status(500).send("Failed to retrieve document");
+      res.status(500).json({ error: "Failed to retrieve document" });
     }
   });
 
@@ -158,42 +166,53 @@ export async function registerRoutes(
     try {
       const parseResult = processRequestSchema.safeParse(req.body);
       if (!parseResult.success) {
-        return res.status(400).send("Invalid request: " + parseResult.error.message);
+        return res.status(400).json({ 
+          error: "Invalid request", 
+          details: parseResult.error.message 
+        });
       }
 
       const { documentId, action, options } = parseResult.data;
 
       const document = await storage.getDocument(documentId);
       if (!document) {
-        return res.status(404).send("Document not found");
+        return res.status(404).json({ error: "Document not found" });
       }
 
       let result: string;
 
-      switch (action) {
-        case "summarize":
-          result = await summarizeDocument(document.content, options?.length || "medium");
-          break;
-        case "rewrite":
-          result = await rewriteText(document.content, options?.tone || "professional");
-          break;
-        case "extract_key_points":
-          result = await extractKeyPoints(document.content);
-          break;
-        case "generate_report":
-          result = await generateReport(
-            document.content,
-            options?.reportTitle || "Document Report"
-          );
-          break;
-        case "answer_question":
-          if (!options?.question) {
-            return res.status(400).send("Question is required for answer_question action");
-          }
-          result = await answerQuestion(document.content, options.question);
-          break;
-        default:
-          return res.status(400).send("Invalid action");
+      try {
+        switch (action) {
+          case "summarize":
+            result = await summarizeDocument(document.content, options?.length || "medium");
+            break;
+          case "rewrite":
+            result = await rewriteText(document.content, options?.tone || "professional");
+            break;
+          case "extract_key_points":
+            result = await extractKeyPoints(document.content);
+            break;
+          case "generate_report":
+            result = await generateReport(
+              document.content,
+              options?.reportTitle || "Document Report"
+            );
+            break;
+          case "answer_question":
+            if (!options?.question) {
+              return res.status(400).json({ error: "Question is required for answer_question action" });
+            }
+            result = await answerQuestion(document.content, options.question);
+            break;
+          default:
+            return res.status(400).json({ error: "Invalid action" });
+        }
+      } catch (aiError) {
+        console.error("AI processing error:", aiError);
+        return res.status(500).json({ 
+          error: "AI processing failed", 
+          details: aiError instanceof Error ? aiError.message : "Unknown AI error" 
+        });
       }
 
       const processResult = await storage.createProcessResult({
@@ -206,9 +225,10 @@ export async function registerRoutes(
       res.json(processResult);
     } catch (error) {
       console.error("Process error:", error);
-      res.status(500).send(
-        error instanceof Error ? error.message : "Failed to process document"
-      );
+      res.status(500).json({
+        error: "Failed to process document",
+        details: error instanceof Error ? error.message : "Unknown error"
+      });
     }
   });
 
