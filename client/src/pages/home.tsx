@@ -1,6 +1,8 @@
 import { useState, useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Sparkles, Layers, FileText, ArrowLeftRight, LayoutTemplate } from "lucide-react";
+import { Sparkles, Layers, FileText, ArrowLeftRight, LayoutTemplate, CheckCircle2, AlertCircle, Loader2, Circle } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DocumentUpload } from "@/components/document-upload";
 import { DocumentViewer } from "@/components/document-viewer";
 import { ActionPanel } from "@/components/action-panel";
@@ -22,7 +24,9 @@ import type {
   ProcessResult,
   BatchProcessResult,
   ComparisonResult,
-  TemplateProcessResult
+  TemplateProcessResult,
+  CombinedBatchResultItem,
+  CombinedBatchResponse
 } from "@shared/schema";
 
 type ViewMode = "single" | "batch" | "compare" | "templates";
@@ -46,6 +50,13 @@ interface BatchOutputItem {
   processedAt: string;
 }
 
+interface FileProgress {
+  filename: string;
+  status: "pending" | "processing" | "done" | "error";
+  result?: string;
+  error?: string;
+}
+
 interface HomeProps {
   activeDocument: Document | null;
   setActiveDocument: (doc: Document | null) => void;
@@ -62,6 +73,9 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
   const [viewMode, setViewMode] = useState<ViewMode>("single");
   const [comparisonResult, setComparisonResult] = useState<ComparisonResult | null>(null);
   const [templateResults, setTemplateResults] = useState<TemplateProcessResult[]>([]);
+  const [fileProgress, setFileProgress] = useState<FileProgress[]>([]);
+  const [combinedBatchResults, setCombinedBatchResults] = useState<CombinedBatchResponse | null>(null);
+  const [selectedBatchAction, setSelectedBatchAction] = useState<"summarize" | "extract_key_points">("summarize");
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -254,6 +268,63 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
     },
   });
 
+  // Combined batch upload and process mutation
+  const combinedBatchMutation = useMutation({
+    mutationFn: async ({ files, action, options }: { files: File[]; action: "summarize" | "extract_key_points"; options?: { length?: string } }) => {
+      const formData = new FormData();
+      files.forEach((file) => {
+        formData.append("files", file);
+      });
+      formData.append("action", action);
+      if (options) {
+        formData.append("options", JSON.stringify(options));
+      }
+      
+      const response = await fetch("/api/documents/batch", {
+        method: "POST",
+        body: formData,
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || "Failed to process batch");
+      }
+      
+      return response.json() as Promise<CombinedBatchResponse>;
+    },
+    onSuccess: (data) => {
+      setCombinedBatchResults(data);
+      setFileProgress(data.results.map((r) => ({
+        filename: r.filename,
+        status: r.status,
+        result: r.result,
+        error: r.error,
+      })));
+      queryClient.invalidateQueries({ queryKey: ["/api/documents"] });
+      
+      if (data.errorCount > 0) {
+        toast({
+          title: "Batch completed with errors",
+          description: `${data.successCount} processed, ${data.errorCount} failed.`,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Batch processing complete",
+          description: `Successfully processed ${data.successCount} documents.`,
+        });
+      }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Batch processing failed",
+        description: error.message,
+        variant: "destructive",
+      });
+      setFileProgress([]);
+    },
+  });
+
   const handleFileUpload = useCallback((file: File) => {
     setSelectedFile(file);
     uploadMutation.mutate(file);
@@ -297,7 +368,25 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
     setBatchOutputs([]);
     setComparisonResult(null);
     setTemplateResults([]);
+    setFileProgress([]);
+    setCombinedBatchResults(null);
   }, [viewMode, setActiveDocument]);
+
+  // Handler for combined batch processing
+  const handleCombinedBatch = useCallback((files: File[]) => {
+    // Set initial progress states
+    setFileProgress(files.map((f) => ({
+      filename: f.name,
+      status: "pending" as const,
+    })));
+    setSelectedFiles(files);
+    setCombinedBatchResults(null);
+    combinedBatchMutation.mutate({
+      files,
+      action: selectedBatchAction,
+      options: selectedBatchAction === "summarize" ? { length: "medium" } : undefined,
+    });
+  }, [selectedBatchAction, combinedBatchMutation]);
 
   const isProcessing = batchMode ? batchProcessMutation.isPending : processMutation.isPending;
   const isUploading = batchMode ? batchUploadMutation.isPending : uploadMutation.isPending;
@@ -386,7 +475,7 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
           </p>
         </div>
 
-        {!compareMode && !templatesMode && (
+        {!compareMode && !templatesMode && !batchMode && (
           <section className="mb-8">
             <DocumentUpload
               onFileUpload={handleFileUpload}
@@ -396,8 +485,89 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
               acceptedFiles={selectedFiles}
               onClearFile={handleClearFile}
               onClearFiles={handleClearFiles}
-              batchMode={batchMode}
+              batchMode={false}
             />
+          </section>
+        )}
+
+        {/* Batch mode - Combined upload and process */}
+        {batchMode && !combinedBatchResults && (
+          <section className="mb-8 space-y-6">
+            {/* Action Selection */}
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">Auto-process with:</span>
+                <Select
+                  value={selectedBatchAction}
+                  onValueChange={(v) => setSelectedBatchAction(v as "summarize" | "extract_key_points")}
+                  disabled={combinedBatchMutation.isPending}
+                >
+                  <SelectTrigger className="w-[180px]" data-testid="select-batch-action">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="summarize">Summarize</SelectItem>
+                    <SelectItem value="extract_key_points">Extract Key Points</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Upload Area */}
+            <DocumentUpload
+              onFileUpload={handleFileUpload}
+              onBatchUpload={handleCombinedBatch}
+              isUploading={combinedBatchMutation.isPending}
+              acceptedFile={null}
+              acceptedFiles={selectedFiles}
+              onClearFile={handleClearFile}
+              onClearFiles={() => {
+                setSelectedFiles([]);
+                setFileProgress([]);
+                setCombinedBatchResults(null);
+              }}
+              batchMode={true}
+            />
+
+            {/* Progress Display */}
+            {fileProgress.length > 0 && combinedBatchMutation.isPending && (
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-lg">Processing Documents</CardTitle>
+                  <CardDescription>
+                    Each document is being uploaded and processed with AI
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {fileProgress.map((file, index) => (
+                      <div
+                        key={index}
+                        className="flex items-center gap-3 p-3 rounded-md bg-muted/30"
+                        data-testid={`batch-progress-${index}`}
+                      >
+                        {file.status === "pending" && (
+                          <Circle className="h-4 w-4 text-muted-foreground" />
+                        )}
+                        {file.status === "processing" && (
+                          <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                        )}
+                        {file.status === "done" && (
+                          <CheckCircle2 className="h-4 w-4 text-green-500" />
+                        )}
+                        {file.status === "error" && (
+                          <AlertCircle className="h-4 w-4 text-destructive" />
+                        )}
+                        <span className="flex-1 text-sm truncate">{file.filename}</span>
+                        <span className="text-xs text-muted-foreground capitalize">
+                          {file.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
           </section>
         )}
 
@@ -439,56 +609,79 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
           </>
         )}
 
-        {/* Batch mode with documents */}
-        {batchMode && uploadedDocuments.length > 0 && (
-          <>
-            <section className="mb-8">
-              <h2 className="text-xl font-semibold mb-4">
-                {uploadedDocuments.length} Document{uploadedDocuments.length > 1 ? "s" : ""} Ready
+        {/* Batch mode - Results display */}
+        {batchMode && combinedBatchResults && (
+          <section className="space-y-6">
+            <div className="flex items-center justify-between flex-wrap gap-4">
+              <h2 className="text-xl font-semibold">
+                Batch Processing Results
               </h2>
-              <div className="p-4 bg-muted/30 rounded-lg">
-                <div className="flex flex-wrap gap-2">
-                  {uploadedDocuments.map((doc) => (
-                    <div 
-                      key={doc.id}
-                      className="flex items-center gap-2 px-3 py-1.5 bg-background rounded-md border text-sm"
-                    >
-                      <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span className="truncate max-w-[150px]">{doc.filename}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSelectedFiles([]);
+                  setFileProgress([]);
+                  setCombinedBatchResults(null);
+                }}
+                data-testid="button-new-batch"
+              >
+                Process New Batch
+              </Button>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-3 mb-6">
+              <Card>
+                <CardContent className="pt-6">
+                  <div className="text-2xl font-bold">{combinedBatchResults.totalFiles}</div>
+                  <p className="text-xs text-muted-foreground">Total Files</p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="pt-6">
+                  <div className="text-2xl font-bold text-green-600">{combinedBatchResults.successCount}</div>
+                  <p className="text-xs text-muted-foreground">Successful</p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="pt-6">
+                  <div className="text-2xl font-bold text-destructive">{combinedBatchResults.errorCount}</div>
+                  <p className="text-xs text-muted-foreground">Errors</p>
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="space-y-4">
+              {combinedBatchResults.results.map((item, index) => (
+                <Card key={index} data-testid={`batch-result-${index}`}>
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center gap-2">
+                      {item.status === "done" ? (
+                        <CheckCircle2 className="h-5 w-5 text-green-500" />
+                      ) : (
+                        <AlertCircle className="h-5 w-5 text-destructive" />
+                      )}
+                      <CardTitle className="text-base">{item.filename}</CardTitle>
                     </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            <section className="mb-8">
-              <h2 className="text-xl font-semibold mb-4">Process All Documents</h2>
-              <ActionPanel
-                onAction={handleAction}
-                isProcessing={isProcessing}
-                currentAction={currentAction}
-                disabled={uploadedDocuments.length === 0}
-                batchMode
-              />
-            </section>
-
-            {isProcessing && currentAction && (
-              <ProcessingSkeleton action={currentAction} batchCount={uploadedDocuments.length} />
-            )}
-
-            {batchOutputs.length > 0 && (
-              <section className="space-y-8">
-                {batchOutputs.map((output, index) => (
-                  <BatchOutputSection
-                    key={`${output.action}-${index}`}
-                    action={output.action}
-                    results={output.results}
-                    processedAt={output.processedAt}
-                  />
-                ))}
-              </section>
-            )}
-          </>
+                    {item.error && (
+                      <CardDescription className="text-destructive">
+                        {item.error}
+                      </CardDescription>
+                    )}
+                  </CardHeader>
+                  {item.result && (
+                    <CardContent>
+                      <div className="prose prose-sm dark:prose-invert max-w-none">
+                        <div className="whitespace-pre-wrap text-sm text-muted-foreground">
+                          {item.result}
+                        </div>
+                      </div>
+                    </CardContent>
+                  )}
+                </Card>
+              ))}
+            </div>
+          </section>
         )}
 
         {/* Compare mode */}

@@ -19,7 +19,8 @@ import {
   compareDocuments,
   processWithTemplate,
 } from "./openai";
-import { processRequestSchema, batchProcessRequestSchema, compareDocumentsRequestSchema, templateProcessRequestSchema } from "@shared/schema";
+import { processRequestSchema, batchProcessRequestSchema, compareDocumentsRequestSchema, templateProcessRequestSchema, combinedBatchRequestSchema } from "@shared/schema";
+import type { CombinedBatchResultItem, CombinedBatchResponse } from "@shared/schema";
 import { documentTemplates, getTemplateById, templateCategories } from "@shared/templates";
 import type { Document, BatchProcessResult, ComparisonResult } from "@shared/schema";
 import { randomUUID } from "crypto";
@@ -385,6 +386,117 @@ export async function registerRoutes(
       });
     }
   });
+
+  // Combined batch upload and process - uploads files and automatically processes them
+  app.post(
+    "/api/documents/batch",
+    upload.array("files", 10),
+    async (req: Request, res: Response) => {
+      try {
+        const files = req.files as Express.Multer.File[];
+        if (!files || files.length === 0) {
+          return res.status(400).json({ error: "No files uploaded" });
+        }
+
+        // Parse the action from form data
+        const action = req.body.action || "summarize";
+        const optionsStr = req.body.options;
+        let options: { length?: string } = {};
+        if (optionsStr) {
+          try {
+            options = JSON.parse(optionsStr);
+          } catch {
+            options = {};
+          }
+        }
+
+        const results: CombinedBatchResultItem[] = [];
+        let successCount = 0;
+        let errorCount = 0;
+
+        for (const file of files) {
+          const resultItem: CombinedBatchResultItem = {
+            documentId: "",
+            filename: file.originalname,
+            status: "pending",
+          };
+
+          try {
+            // Update status to processing
+            resultItem.status = "processing";
+
+            // Extract text from file
+            const content = await extractTextFromFile(file.buffer, file.mimetype);
+
+            if (!content || content.trim().length === 0) {
+              resultItem.status = "error";
+              resultItem.error = "Could not extract text from the file";
+              errorCount++;
+              results.push(resultItem);
+              continue;
+            }
+
+            // Store the document
+            const document = await storage.createDocument({
+              filename: file.originalname,
+              fileType: getFileType(file.mimetype),
+              fileSize: file.size,
+              content: content.trim(),
+              uploadedAt: new Date().toISOString(),
+            });
+
+            resultItem.documentId = document.id;
+            resultItem.content = content.trim().substring(0, 200) + (content.length > 200 ? "..." : "");
+
+            // Run AI processing
+            let aiResult: string;
+            if (action === "summarize") {
+              aiResult = await summarizeDocument(content, (options.length as any) || "medium");
+            } else if (action === "extract_key_points") {
+              aiResult = await extractKeyPoints(content);
+            } else {
+              aiResult = await summarizeDocument(content, "medium");
+            }
+
+            // Store the process result
+            await storage.createProcessResult({
+              documentId: document.id,
+              action: action === "extract_key_points" ? "extract_key_points" : "summarize",
+              result: aiResult,
+              createdAt: new Date().toISOString(),
+            });
+
+            resultItem.result = aiResult;
+            resultItem.status = "done";
+            successCount++;
+          } catch (err) {
+            resultItem.status = "error";
+            resultItem.error = err instanceof Error ? err.message : "Failed to process file";
+            errorCount++;
+          }
+
+          results.push(resultItem);
+        }
+
+        const response: CombinedBatchResponse = {
+          results,
+          action,
+          processedAt: new Date().toISOString(),
+          totalFiles: files.length,
+          successCount,
+          errorCount,
+        };
+
+        res.json(response);
+      } catch (error) {
+        console.error("Combined batch error:", error);
+        res.status(500).json({
+          error: "Failed to process batch",
+          details: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
+    }
+  );
 
   // Process document
   app.post("/api/documents/process", async (req: Request, res: Response) => {

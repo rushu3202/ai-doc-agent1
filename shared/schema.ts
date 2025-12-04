@@ -89,6 +89,34 @@ export const batchProcessResultSchema = z.object({
 
 export type BatchProcessResult = z.infer<typeof batchProcessResultSchema>;
 
+// Combined batch upload and process schema
+export const combinedBatchRequestSchema = z.object({
+  action: z.enum(["summarize", "extract_key_points"]),
+  options: z.object({
+    length: summarizeLengthSchema.optional(),
+  }).optional(),
+});
+
+export type CombinedBatchRequest = z.infer<typeof combinedBatchRequestSchema>;
+
+export interface CombinedBatchResultItem {
+  documentId: string;
+  filename: string;
+  status: "pending" | "processing" | "done" | "error";
+  content?: string;
+  result?: string;
+  error?: string;
+}
+
+export interface CombinedBatchResponse {
+  results: CombinedBatchResultItem[];
+  action: string;
+  processedAt: string;
+  totalFiles: number;
+  successCount: number;
+  errorCount: number;
+}
+
 // Document comparison schema
 export const compareDocumentsRequestSchema = z.object({
   documentId1: z.string(),
