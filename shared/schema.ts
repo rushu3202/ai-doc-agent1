@@ -88,3 +88,25 @@ export const batchProcessResultSchema = z.object({
 });
 
 export type BatchProcessResult = z.infer<typeof batchProcessResultSchema>;
+
+// Document comparison schema
+export const compareDocumentsRequestSchema = z.object({
+  documentId1: z.string(),
+  documentId2: z.string(),
+  comparisonType: z.enum(["full", "summary", "key_differences"]).default("full"),
+});
+
+export type CompareDocumentsRequest = z.infer<typeof compareDocumentsRequestSchema>;
+
+export const comparisonResultSchema = z.object({
+  id: z.string(),
+  documentId1: z.string(),
+  documentId2: z.string(),
+  filename1: z.string(),
+  filename2: z.string(),
+  comparisonType: z.string(),
+  result: z.string(),
+  createdAt: z.string(),
+});
+
+export type ComparisonResult = z.infer<typeof comparisonResultSchema>;

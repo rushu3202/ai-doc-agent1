@@ -144,3 +144,51 @@ export async function answerQuestion(
 
   return response.choices[0]?.message?.content || "Unable to answer the question.";
 }
+
+export async function compareDocuments(
+  content1: string,
+  content2: string,
+  filename1: string,
+  filename2: string,
+  comparisonType: "full" | "summary" | "key_differences" = "full"
+): Promise<string> {
+  const typeInstructions = {
+    full: `Provide a comprehensive comparison including:
+1. Overview of both documents
+2. Similarities between the documents
+3. Key differences in content, tone, and structure
+4. Unique elements in each document
+5. Summary of findings`,
+    summary: `Provide a brief comparison summary (150-200 words) highlighting:
+1. Main topic of each document
+2. Primary similarities
+3. Key differences`,
+    key_differences: `Focus only on the differences between these documents:
+1. List each significant difference
+2. Explain how each document handles the topic differently
+3. Note any contradictions or conflicting information`,
+  };
+
+  const response = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: "system",
+        content: `You are a document comparison expert. Your task is to analyze and compare two documents, identifying similarities, differences, and key insights. ${typeInstructions[comparisonType]}`,
+      },
+      {
+        role: "user",
+        content: `Please compare the following two documents:
+
+=== DOCUMENT 1: ${filename1} ===
+${content1}
+
+=== DOCUMENT 2: ${filename2} ===
+${content2}`,
+      },
+    ],
+    max_completion_tokens: 4096,
+  });
+
+  return response.choices[0]?.message?.content || "Unable to compare documents.";
+}

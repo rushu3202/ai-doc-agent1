@@ -13,9 +13,11 @@ import {
   extractKeyPoints,
   generateReport,
   answerQuestion,
+  compareDocuments,
 } from "./openai";
-import { processRequestSchema, batchProcessRequestSchema } from "@shared/schema";
-import type { Document, BatchProcessResult } from "@shared/schema";
+import { processRequestSchema, batchProcessRequestSchema, compareDocumentsRequestSchema } from "@shared/schema";
+import type { Document, BatchProcessResult, ComparisonResult } from "@shared/schema";
+import { randomUUID } from "crypto";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -381,6 +383,64 @@ export async function registerRoutes(
       res.status(500).json({
         error: "Failed to process document",
         details: error instanceof Error ? error.message : "Unknown error"
+      });
+    }
+  });
+
+  // Compare two documents
+  app.post("/api/documents/compare", async (req: Request, res: Response) => {
+    try {
+      const parseResult = compareDocumentsRequestSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({
+          error: "Invalid request",
+          details: parseResult.error.message,
+        });
+      }
+
+      const { documentId1, documentId2, comparisonType } = parseResult.data;
+
+      if (documentId1 === documentId2) {
+        return res.status(400).json({ error: "Cannot compare a document with itself" });
+      }
+
+      const [doc1, doc2] = await Promise.all([
+        storage.getDocument(documentId1),
+        storage.getDocument(documentId2),
+      ]);
+
+      if (!doc1) {
+        return res.status(404).json({ error: `Document 1 not found: ${documentId1}` });
+      }
+      if (!doc2) {
+        return res.status(404).json({ error: `Document 2 not found: ${documentId2}` });
+      }
+
+      const result = await compareDocuments(
+        doc1.content,
+        doc2.content,
+        doc1.filename,
+        doc2.filename,
+        comparisonType
+      );
+
+      const comparisonResult: ComparisonResult = {
+        id: randomUUID(),
+        documentId1,
+        documentId2,
+        filename1: doc1.filename,
+        filename2: doc2.filename,
+        comparisonType,
+        result,
+        createdAt: new Date().toISOString(),
+      };
+
+      res.json(comparisonResult);
+    } catch (error) {
+      console.error("Comparison error:", error);
+      res.status(500).json({
+        error: "Failed to compare documents",
+        details: error instanceof Error ? error.message : "Unknown error",
       });
     }
   });

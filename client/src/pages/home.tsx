@@ -1,12 +1,14 @@
 import { useState, useCallback } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Sparkles, Layers, FileText } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Sparkles, Layers, FileText, ArrowLeftRight } from "lucide-react";
 import { DocumentUpload } from "@/components/document-upload";
 import { DocumentViewer } from "@/components/document-viewer";
 import { ActionPanel } from "@/components/action-panel";
 import { OutputSection } from "@/components/output-section";
 import { ProcessingSkeleton } from "@/components/processing-skeleton";
 import { BatchOutputSection } from "@/components/batch-output-section";
+import { ComparePanel } from "@/components/compare-panel";
+import { ComparisonOutput } from "@/components/comparison-output";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -16,8 +18,11 @@ import type {
   SummarizeLength, 
   RewriteTone,
   ProcessResult,
-  BatchProcessResult
+  BatchProcessResult,
+  ComparisonResult
 } from "@shared/schema";
+
+type ViewMode = "single" | "batch" | "compare";
 
 interface ProcessOptions {
   length?: SummarizeLength;
@@ -51,9 +56,19 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
   const [outputs, setOutputs] = useState<OutputItem[]>([]);
   const [batchOutputs, setBatchOutputs] = useState<BatchOutputItem[]>([]);
   const [currentAction, setCurrentAction] = useState<ProcessAction | null>(null);
-  const [batchMode, setBatchMode] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>("single");
+  const [comparisonResult, setComparisonResult] = useState<ComparisonResult | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  // Fetch all documents for compare mode
+  const { data: allDocuments = [] } = useQuery<Document[]>({
+    queryKey: ["/api/documents"],
+    enabled: viewMode === "compare",
+  });
+
+  const batchMode = viewMode === "batch";
+  const compareMode = viewMode === "compare";
 
   // Single file upload
   const uploadMutation = useMutation({
@@ -265,8 +280,9 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
     }
   }, [batchMode, processMutation, batchProcessMutation]);
 
-  const toggleMode = useCallback(() => {
-    setBatchMode((prev) => !prev);
+  const switchMode = useCallback((mode: ViewMode) => {
+    if (mode === viewMode) return;
+    setViewMode(mode);
     // Clear state when switching modes
     setSelectedFile(null);
     setSelectedFiles([]);
@@ -274,7 +290,8 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
     setUploadedDocuments([]);
     setOutputs([]);
     setBatchOutputs([]);
-  }, [setActiveDocument]);
+    setComparisonResult(null);
+  }, [viewMode, setActiveDocument]);
 
   const isProcessing = batchMode ? batchProcessMutation.isPending : processMutation.isPending;
   const isUploading = batchMode ? batchUploadMutation.isPending : uploadMutation.isPending;
@@ -292,14 +309,14 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
               <h1 className="text-3xl font-bold">AI Document Agent</h1>
             </div>
             
-            <div className="flex items-center gap-2 p-1 bg-muted rounded-lg">
+            <div className="flex items-center gap-1 p-1 bg-muted rounded-lg">
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => !batchMode || toggleMode()}
+                onClick={() => switchMode("single")}
                 className={cn(
                   "gap-2",
-                  !batchMode && "bg-background shadow-sm"
+                  viewMode === "single" && "bg-background shadow-sm"
                 )}
                 data-testid="button-single-mode"
               >
@@ -309,41 +326,58 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => batchMode || toggleMode()}
+                onClick={() => switchMode("batch")}
                 className={cn(
                   "gap-2",
-                  batchMode && "bg-background shadow-sm"
+                  viewMode === "batch" && "bg-background shadow-sm"
                 )}
                 data-testid="button-batch-mode"
               >
                 <Layers className="h-4 w-4" />
                 Batch
               </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => switchMode("compare")}
+                className={cn(
+                  "gap-2",
+                  viewMode === "compare" && "bg-background shadow-sm"
+                )}
+                data-testid="button-compare-mode"
+              >
+                <ArrowLeftRight className="h-4 w-4" />
+                Compare
+              </Button>
             </div>
           </div>
           <p className="text-muted-foreground mt-2">
-            {batchMode 
+            {viewMode === "batch" 
               ? "Upload multiple documents and process them all at once with AI."
+              : viewMode === "compare"
+              ? "Compare two documents and analyze their similarities and differences."
               : "Upload a document and let AI help you summarize, rewrite, extract key points, or answer questions."
             }
           </p>
         </div>
 
-        <section className="mb-8">
-          <DocumentUpload
-            onFileUpload={handleFileUpload}
-            onBatchUpload={handleBatchUpload}
-            isUploading={isUploading}
-            acceptedFile={selectedFile}
-            acceptedFiles={selectedFiles}
-            onClearFile={handleClearFile}
-            onClearFiles={handleClearFiles}
-            batchMode={batchMode}
-          />
-        </section>
+        {!compareMode && (
+          <section className="mb-8">
+            <DocumentUpload
+              onFileUpload={handleFileUpload}
+              onBatchUpload={handleBatchUpload}
+              isUploading={isUploading}
+              acceptedFile={selectedFile}
+              acceptedFiles={selectedFiles}
+              onClearFile={handleClearFile}
+              onClearFiles={handleClearFiles}
+              batchMode={batchMode}
+            />
+          </section>
+        )}
 
         {/* Single mode with document */}
-        {!batchMode && activeDocument && (
+        {!batchMode && !compareMode && activeDocument && (
           <>
             <section className="mb-8">
               <h2 className="text-xl font-semibold mb-4">Document Preview</h2>
@@ -432,8 +466,26 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
           </>
         )}
 
+        {/* Compare mode */}
+        {compareMode && (
+          <>
+            <section className="mb-8">
+              <ComparePanel
+                documents={allDocuments}
+                onCompareComplete={setComparisonResult}
+              />
+            </section>
+
+            {comparisonResult && (
+              <section className="mb-8">
+                <ComparisonOutput result={comparisonResult} />
+              </section>
+            )}
+          </>
+        )}
+
         {/* Empty state */}
-        {!hasContent && !selectedFile && selectedFiles.length === 0 && (
+        {!hasContent && !selectedFile && selectedFiles.length === 0 && !compareMode && (
           <div className="text-center py-12">
             <p className="text-muted-foreground">
               {batchMode 
