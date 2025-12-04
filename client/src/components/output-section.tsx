@@ -3,12 +3,14 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
+import { ExportDropdown } from "@/components/export-dropdown";
 import type { ProcessAction } from "@shared/schema";
 
 interface OutputSectionProps {
   action: ProcessAction;
   content: string;
   question?: string;
+  filename?: string;
 }
 
 const sectionConfig: Record<ProcessAction, { title: string; icon: string }> = {
@@ -19,7 +21,7 @@ const sectionConfig: Record<ProcessAction, { title: string; icon: string }> = {
   answer_question: { title: "Answer", icon: "answer" },
 };
 
-export function OutputSection({ action, content, question }: OutputSectionProps) {
+export function OutputSection({ action, content, question, filename }: OutputSectionProps) {
   const [copied, setCopied] = useState(false);
   const config = sectionConfig[action];
 
@@ -35,24 +37,31 @@ export function OutputSection({ action, content, question }: OutputSectionProps)
     <div className="border-t pt-8" data-testid={`output-section-${action}`}>
       <div className="flex items-center justify-between gap-4 mb-6">
         <h2 className="text-2xl font-semibold">{config.title}</h2>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleCopy}
-          data-testid={`button-copy-${action}`}
-        >
-          {copied ? (
-            <>
-              <Check className="h-4 w-4" />
-              Copied
-            </>
-          ) : (
-            <>
-              <Copy className="h-4 w-4" />
-              Copy
-            </>
-          )}
-        </Button>
+        <div className="flex items-center gap-2">
+          <ExportDropdown 
+            content={content}
+            filename={filename}
+            title={config.title}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCopy}
+            data-testid={`button-copy-${action}`}
+          >
+            {copied ? (
+              <>
+                <Check className="h-4 w-4" />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy className="h-4 w-4" />
+                Copy
+              </>
+            )}
+          </Button>
+        </div>
       </div>
 
       {action === "answer_question" && question && (

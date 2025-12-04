@@ -372,6 +372,7 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
                     action={output.action}
                     content={output.content}
                     question={output.question}
+                    filename={activeDocument?.filename}
                   />
                 ))}
               </section>

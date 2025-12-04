@@ -385,5 +385,142 @@ export async function registerRoutes(
     }
   });
 
+  // Export as Markdown
+  app.post("/api/export/markdown", async (req: Request, res: Response) => {
+    try {
+      const { content, filename, title } = req.body;
+      if (!content) {
+        return res.status(400).json({ error: "Content is required" });
+      }
+
+      const markdown = `# ${title || filename || "AI Document Result"}\n\n${content}\n\n---\n*Exported on ${new Date().toLocaleDateString()}*\n`;
+
+      res.setHeader("Content-Type", "text/markdown");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename || "export"}.md"`);
+      res.send(markdown);
+    } catch (error) {
+      console.error("Markdown export error:", error);
+      res.status(500).json({ error: "Failed to export as Markdown" });
+    }
+  });
+
+  // Export as PDF
+  app.post("/api/export/pdf", async (req: Request, res: Response) => {
+    try {
+      const { content, filename, title } = req.body;
+      if (!content) {
+        return res.status(400).json({ error: "Content is required" });
+      }
+
+      const PDFDocument = (await import("pdfkit")).default;
+      const doc = new PDFDocument({
+        margin: 50,
+        size: "A4",
+      });
+
+      const chunks: Buffer[] = [];
+      doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+
+      await new Promise<void>((resolve, reject) => {
+        doc.on("end", resolve);
+        doc.on("error", reject);
+
+        // Title
+        doc.fontSize(20).font("Helvetica-Bold").text(title || filename || "AI Document Result", {
+          align: "center",
+        });
+        doc.moveDown(2);
+
+        // Content - split by paragraphs for better formatting
+        doc.fontSize(11).font("Helvetica");
+        const paragraphs = content.split(/\n\n+/);
+        for (const paragraph of paragraphs) {
+          if (paragraph.trim()) {
+            doc.text(paragraph.trim(), {
+              align: "left",
+              lineGap: 4,
+            });
+            doc.moveDown();
+          }
+        }
+
+        // Footer
+        doc.moveDown(2);
+        doc.fontSize(9).fillColor("#666666").text(`Exported on ${new Date().toLocaleDateString()}`, {
+          align: "center",
+        });
+
+        doc.end();
+      });
+
+      const pdfBuffer = Buffer.concat(chunks);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename || "export"}.pdf"`);
+      res.send(pdfBuffer);
+    } catch (error) {
+      console.error("PDF export error:", error);
+      res.status(500).json({ error: "Failed to export as PDF" });
+    }
+  });
+
+  // Export as DOCX
+  app.post("/api/export/docx", async (req: Request, res: Response) => {
+    try {
+      const { content, filename, title } = req.body;
+      if (!content) {
+        return res.status(400).json({ error: "Content is required" });
+      }
+
+      // Create a simple DOCX using XML structure
+      const paragraphs = content.split(/\n\n+/).filter((p: string) => p.trim());
+      
+      const docxContent = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body>
+<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>${escapeXml(title || filename || "AI Document Result")}</w:t></w:r></w:p>
+${paragraphs.map((p: string) => `<w:p><w:r><w:t>${escapeXml(p.trim())}</w:t></w:r></w:p>`).join("\n")}
+<w:p><w:r><w:t>Exported on ${new Date().toLocaleDateString()}</w:t></w:r></w:p>
+</w:body>
+</w:document>`;
+
+      const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+
+      const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+      // Create a simple ZIP structure for DOCX
+      const AdmZip = (await import("adm-zip")).default;
+      const zip = new AdmZip();
+      
+      zip.addFile("[Content_Types].xml", Buffer.from(contentTypesXml, "utf8"));
+      zip.addFile("_rels/.rels", Buffer.from(relsXml, "utf8"));
+      zip.addFile("word/document.xml", Buffer.from(docxContent, "utf8"));
+
+      const docxBuffer = zip.toBuffer();
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename || "export"}.docx"`);
+      res.send(docxBuffer);
+    } catch (error) {
+      console.error("DOCX export error:", error);
+      res.status(500).json({ error: "Failed to export as DOCX" });
+    }
+  });
+
   return httpServer;
+}
+
+function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }

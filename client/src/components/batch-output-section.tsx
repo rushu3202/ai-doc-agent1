@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { ExportDropdown } from "@/components/export-dropdown";
 import type { ProcessAction } from "@shared/schema";
 
 interface BatchOutputSectionProps {
@@ -120,7 +121,12 @@ export function BatchOutputSection({ action, results, processedAt }: BatchOutput
                 )}
               >
                 <div className="p-4 pt-0 border-t bg-muted/20">
-                  <div className="flex justify-end mb-2">
+                  <div className="flex justify-end gap-2 mb-2">
+                    <ExportDropdown
+                      content={result.result}
+                      filename={result.filename}
+                      title={`${actionLabels[action]} - ${result.filename}`}
+                    />
                     <Button
                       variant="ghost"
                       size="sm"
