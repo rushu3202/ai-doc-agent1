@@ -3,7 +3,7 @@ import { z } from "zod";
 export const documentSchema = z.object({
   id: z.string(),
   filename: z.string(),
-  fileType: z.enum(["pdf", "docx", "txt"]),
+  fileType: z.enum(["pdf", "docx", "txt", "xlsx", "pptx", "image"]),
   fileSize: z.number(),
   content: z.string(),
   uploadedAt: z.string(),
@@ -59,7 +59,7 @@ export type UploadResponse = z.infer<typeof uploadResponseSchema>;
 export interface DocumentHistoryItem {
   id: string;
   filename: string;
-  fileType: "pdf" | "docx" | "txt";
+  fileType: "pdf" | "docx" | "txt" | "xlsx" | "pptx" | "image";
   uploadedAt: string;
 }
 

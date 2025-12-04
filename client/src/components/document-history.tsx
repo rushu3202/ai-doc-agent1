@@ -1,4 +1,4 @@
-import { FileText, FileIcon, File, Trash2, Clock } from "lucide-react";
+import { FileText, FileIcon, File, Trash2, Clock, FileSpreadsheet, Presentation, Image } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
@@ -15,13 +15,19 @@ interface DocumentHistoryProps {
 const fileTypeIcons: Record<string, React.ReactNode> = {
   pdf: <FileText className="h-4 w-4 text-red-500" />,
   docx: <FileIcon className="h-4 w-4 text-blue-500" />,
+  xlsx: <FileSpreadsheet className="h-4 w-4 text-green-500" />,
+  pptx: <Presentation className="h-4 w-4 text-orange-500" />,
   txt: <File className="h-4 w-4 text-muted-foreground" />,
+  image: <Image className="h-4 w-4 text-purple-500" />,
 };
 
 const fileTypeLabels: Record<string, string> = {
   pdf: "PDF",
   docx: "Word",
+  xlsx: "Excel",
+  pptx: "PowerPoint",
   txt: "Text",
+  image: "Image",
 };
 
 function formatTimeAgo(dateString: string): string {

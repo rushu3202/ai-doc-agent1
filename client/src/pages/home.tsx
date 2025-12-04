@@ -570,8 +570,8 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
           <div className="text-center py-12">
             <p className="text-muted-foreground">
               {batchMode 
-                ? "Upload multiple PDF, Word, or text files to get started."
-                : "Upload a PDF, Word document, or text file to get started."
+                ? "Upload multiple documents or images to get started."
+                : "Upload a document or image to get started."
               }
             </p>
             <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4 max-w-lg mx-auto">

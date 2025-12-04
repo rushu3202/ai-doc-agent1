@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useDropzone } from "react-dropzone";
-import { FileText, Upload, X, FileIcon, File, CheckCircle2 } from "lucide-react";
+import { FileText, Upload, X, FileIcon, File, CheckCircle2, FileSpreadsheet, Presentation, Image } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +21,19 @@ const fileTypeIcons: Record<string, React.ReactNode> = {
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": (
     <FileIcon className="h-5 w-5 text-blue-500" />
   ),
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (
+    <FileSpreadsheet className="h-5 w-5 text-green-500" />
+  ),
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": (
+    <Presentation className="h-5 w-5 text-orange-500" />
+  ),
   "text/plain": <File className="h-5 w-5 text-muted-foreground" />,
+  "image/png": <Image className="h-5 w-5 text-purple-500" />,
+  "image/jpeg": <Image className="h-5 w-5 text-purple-500" />,
+  "image/jpg": <Image className="h-5 w-5 text-purple-500" />,
+  "image/gif": <Image className="h-5 w-5 text-purple-500" />,
+  "image/webp": <Image className="h-5 w-5 text-purple-500" />,
+  "image/bmp": <Image className="h-5 w-5 text-purple-500" />,
 };
 
 function formatFileSize(bytes: number): string {
@@ -46,7 +58,7 @@ export function DocumentUpload({
     (droppedFiles: File[], rejectedFiles: any[]) => {
       setDragError(null);
       if (rejectedFiles.length > 0) {
-        setDragError("Please upload PDF, Word document (.docx), or text file (.txt)");
+        setDragError("Please upload PDF, Word, Excel, PowerPoint, text files, or images");
         return;
       }
       if (droppedFiles.length > 0) {
@@ -65,7 +77,14 @@ export function DocumentUpload({
     accept: {
       "application/pdf": [".pdf"],
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation": [".pptx"],
       "text/plain": [".txt"],
+      "image/png": [".png"],
+      "image/jpeg": [".jpg", ".jpeg"],
+      "image/gif": [".gif"],
+      "image/webp": [".webp"],
+      "image/bmp": [".bmp"],
     },
     maxFiles: batchMode ? 10 : 1,
     multiple: batchMode,
@@ -196,7 +215,7 @@ export function DocumentUpload({
             <span className="text-primary">browse</span>
           </p>
           <p className="text-sm text-muted-foreground">
-            Supports PDF, Word (.docx), and Text (.txt) files
+            Supports PDF, Word, Excel, PowerPoint, Text, and Images (OCR)
           </p>
           {batchMode && (
             <Badge variant="secondary" className="mt-2">

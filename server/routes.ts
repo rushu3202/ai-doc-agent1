@@ -3,6 +3,9 @@ import { createServer, type Server } from "http";
 import { createRequire } from "module";
 import multer from "multer";
 import mammoth from "mammoth";
+import * as XLSX from "xlsx";
+import officeParser from "officeparser";
+import Tesseract from "tesseract.js";
 import { storage } from "./storage";
 
 const require = createRequire(import.meta.url);
@@ -30,25 +33,76 @@ const upload = multer({
     const allowedTypes = [
       "application/pdf",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
       "text/plain",
+      "image/png",
+      "image/jpeg",
+      "image/jpg",
+      "image/gif",
+      "image/webp",
+      "image/bmp",
     ];
     if (allowedTypes.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error("Invalid file type. Please upload PDF, DOCX, or TXT files."));
+      cb(new Error("Invalid file type. Please upload PDF, Word, Excel, PowerPoint, TXT, or image files."));
     }
   },
 });
 
-function getFileType(mimetype: string): "pdf" | "docx" | "txt" {
+function getFileType(mimetype: string): "pdf" | "docx" | "txt" | "xlsx" | "pptx" | "image" {
   switch (mimetype) {
     case "application/pdf":
       return "pdf";
     case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
       return "docx";
+    case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+      return "xlsx";
+    case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+      return "pptx";
+    case "image/png":
+    case "image/jpeg":
+    case "image/jpg":
+    case "image/gif":
+    case "image/webp":
+    case "image/bmp":
+      return "image";
     default:
       return "txt";
   }
+}
+
+async function extractTextFromExcel(buffer: Buffer): Promise<string> {
+  const workbook = XLSX.read(buffer, { type: "buffer" });
+  let text = "";
+  
+  for (const sheetName of workbook.SheetNames) {
+    const worksheet = workbook.Sheets[sheetName];
+    const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as unknown[][];
+    
+    text += `--- Sheet: ${sheetName} ---\n`;
+    for (const row of jsonData) {
+      if (row && row.length > 0) {
+        text += row.map(cell => String(cell ?? "")).join("\t") + "\n";
+      }
+    }
+    text += "\n";
+  }
+  
+  return text.trim();
+}
+
+async function extractTextFromPowerPoint(buffer: Buffer): Promise<string> {
+  const result = await officeParser.parseOfficeAsync(buffer);
+  return result || "";
+}
+
+async function extractTextFromImage(buffer: Buffer): Promise<string> {
+  const worker = await Tesseract.createWorker("eng");
+  const { data: { text } } = await worker.recognize(buffer);
+  await worker.terminate();
+  return text;
 }
 
 async function extractTextFromFile(
@@ -63,6 +117,20 @@ async function extractTextFromFile(
     case "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
       const result = await mammoth.extractRawText({ buffer });
       return result.value;
+    }
+    case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+      return await extractTextFromExcel(buffer);
+    }
+    case "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
+      return await extractTextFromPowerPoint(buffer);
+    }
+    case "image/png":
+    case "image/jpeg":
+    case "image/jpg":
+    case "image/gif":
+    case "image/webp":
+    case "image/bmp": {
+      return await extractTextFromImage(buffer);
     }
     default:
       return buffer.toString("utf-8");

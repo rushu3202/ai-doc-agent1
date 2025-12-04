@@ -2,7 +2,15 @@
 
 ## Overview
 
-The AI Document Agent is a productivity-focused web application that enables users to upload documents (PDF, DOCX, TXT) and perform AI-powered operations on them. The application provides document summarization, text rewriting with different tones, key point extraction, report generation, and question answering capabilities. Built with a modern React frontend and Express backend, it leverages OpenAI's GPT-5 model through Replit's AI Integrations service for natural language processing tasks.
+The AI Document Agent is a productivity-focused web application that enables users to upload documents (PDF, DOCX, XLSX, PPTX, TXT, and images) and perform AI-powered operations on them. The application provides document summarization, text rewriting with different tones, key point extraction, report generation, question answering, document comparison, template-based report generation, and batch processing capabilities. Built with a modern React frontend and Express backend, it leverages OpenAI's GPT-5 model through Replit's AI Integrations service for natural language processing tasks.
+
+## Recent Changes
+
+- **Multiple File Formats**: Added support for Excel (.xlsx), PowerPoint (.pptx), and images (with OCR) in addition to PDF, Word, and text files
+- **Batch Processing**: Users can upload and process up to 10 documents at once
+- **Document Comparison**: Compare two documents side-by-side with AI analysis (full, summary, or key differences)
+- **Template Library**: 12 predefined templates across 5 categories (HR, Business, Technical, Legal, Academic) for structured report generation
+- **Export Functionality**: Export AI results as PDF, Word (.docx), or Markdown files
 
 ## User Preferences
 
@@ -52,6 +60,9 @@ Preferred communication style: Simple, everyday language.
 - Multer for multipart form data handling with 10MB file size limit
 - PDF parsing via `pdf-parse` library
 - DOCX parsing via `mammoth` library
+- XLSX parsing via `xlsx` (SheetJS) library
+- PPTX parsing via `officeparser` library
+- Image OCR via `tesseract.js` library
 - Plain text file support
 - In-memory file storage during processing
 
@@ -66,7 +77,7 @@ Preferred communication style: Simple, everyday language.
   - Question answering
 
 **Error Handling**:
-- File type validation (PDF, DOCX, TXT only)
+- File type validation (PDF, DOCX, XLSX, PPTX, TXT, and images)
 - File size limits
 - Structured error responses
 - Request logging with timestamps
