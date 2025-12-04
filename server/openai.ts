@@ -20,22 +20,30 @@ export async function summarizeDocument(
     long: "Provide a detailed summary covering all major points (300-500 words).",
   };
 
-  const response = await openai.chat.completions.create({
-    model: MODEL,
-    messages: [
-      {
-        role: "system",
-        content: `You are a document summarization expert. Your task is to create clear, accurate summaries that capture the essential information from documents. ${lengthInstructions[length]}`,
-      },
-      {
-        role: "user",
-        content: `Please summarize the following document:\n\n${content}`,
-      },
-    ],
-    max_completion_tokens: 1024,
-  });
+  try {
+    console.log(`[AI] Summarizing document (${length}) - content length: ${content.length} chars`);
+    const response = await openai.chat.completions.create({
+      model: MODEL,
+      messages: [
+        {
+          role: "system",
+          content: `You are a document summarization expert. Your task is to create clear, accurate summaries that capture the essential information from documents. ${lengthInstructions[length]}`,
+        },
+        {
+          role: "user",
+          content: `Please summarize the following document:\n\n${content}`,
+        },
+      ],
+      max_completion_tokens: 1024,
+    });
 
-  return response.choices[0]?.message?.content || "Unable to generate summary.";
+    const result = response.choices[0]?.message?.content;
+    console.log(`[AI] Summary generated: ${result ? result.length : 0} chars`);
+    return result || "Unable to generate summary.";
+  } catch (error) {
+    console.error("[AI] Error summarizing document:", error);
+    throw error;
+  }
 }
 
 export async function rewriteText(
