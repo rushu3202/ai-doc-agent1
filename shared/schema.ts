@@ -1,5 +1,73 @@
 import { z } from "zod";
+import { sql } from 'drizzle-orm';
+import {
+  index,
+  jsonb,
+  pgTable,
+  timestamp,
+  varchar,
+  text,
+  integer,
+} from "drizzle-orm/pg-core";
 
+// Session storage table for Replit Auth
+export const sessions = pgTable(
+  "sessions",
+  {
+    sid: varchar("sid").primaryKey(),
+    sess: jsonb("sess").notNull(),
+    expire: timestamp("expire").notNull(),
+  },
+  (table) => [index("IDX_session_expire").on(table.expire)],
+);
+
+// User storage table for Replit Auth
+export const users = pgTable("users", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: varchar("email").unique(),
+  firstName: varchar("first_name"),
+  lastName: varchar("last_name"),
+  profileImageUrl: varchar("profile_image_url"),
+  subscriptionTier: varchar("subscription_tier").default("free"),
+  stripeCustomerId: varchar("stripe_customer_id"),
+  stripeSubscriptionId: varchar("stripe_subscription_id"),
+  operationsUsed: integer("operations_used").default(0),
+  operationsLimit: integer("operations_limit").default(20),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export type UpsertUser = typeof users.$inferInsert;
+export type User = typeof users.$inferSelect;
+
+// Documents table with user association
+export const documents = pgTable("documents", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id),
+  filename: varchar("filename").notNull(),
+  fileType: varchar("file_type").notNull(),
+  fileSize: integer("file_size").notNull(),
+  content: text("content").notNull(),
+  uploadedAt: timestamp("uploaded_at").defaultNow(),
+});
+
+export type InsertDocument = typeof documents.$inferInsert;
+export type SelectDocument = typeof documents.$inferSelect;
+
+// Process results table
+export const processResults = pgTable("process_results", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  documentId: varchar("document_id").references(() => documents.id),
+  userId: varchar("user_id").references(() => users.id),
+  action: varchar("action").notNull(),
+  result: text("result").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export type InsertProcessResult = typeof processResults.$inferInsert;
+export type SelectProcessResult = typeof processResults.$inferSelect;
+
+// Zod schemas for API validation
 export const documentSchema = z.object({
   id: z.string(),
   filename: z.string(),
@@ -7,6 +75,7 @@ export const documentSchema = z.object({
   fileSize: z.number(),
   content: z.string(),
   uploadedAt: z.string(),
+  userId: z.string().optional(),
 });
 
 export type Document = z.infer<typeof documentSchema>;
@@ -179,3 +248,13 @@ export const templateProcessResultSchema = z.object({
 });
 
 export type TemplateProcessResult = z.infer<typeof templateProcessResultSchema>;
+
+// Subscription plans
+export const subscriptionPlans = {
+  free: { name: "Free", price: 0, operationsLimit: 20 },
+  basic: { name: "Basic", price: 900, operationsLimit: 100 },
+  pro: { name: "Pro", price: 2900, operationsLimit: 500 },
+  business: { name: "Business", price: 7900, operationsLimit: -1 },
+} as const;
+
+export type SubscriptionTier = keyof typeof subscriptionPlans;

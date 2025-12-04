@@ -7,6 +7,7 @@ import * as XLSX from "xlsx";
 import officeParser from "officeparser";
 import Tesseract from "tesseract.js";
 import { storage } from "./storage";
+import { setupAuth, isAuthenticated, optionalAuth } from "./replitAuth";
 
 const require = createRequire(import.meta.url);
 const pdfParse = require("pdf-parse");
@@ -19,11 +20,37 @@ import {
   compareDocuments,
   processWithTemplate,
 } from "./openai";
-import { processRequestSchema, batchProcessRequestSchema, compareDocumentsRequestSchema, templateProcessRequestSchema, combinedBatchRequestSchema } from "@shared/schema";
-import type { CombinedBatchResultItem, CombinedBatchResponse } from "@shared/schema";
+import { processRequestSchema, batchProcessRequestSchema, compareDocumentsRequestSchema, templateProcessRequestSchema, combinedBatchRequestSchema, subscriptionPlans } from "@shared/schema";
+import type { CombinedBatchResultItem, CombinedBatchResponse, User } from "@shared/schema";
 import { documentTemplates, getTemplateById, templateCategories } from "@shared/templates";
 import type { Document, BatchProcessResult, ComparisonResult } from "@shared/schema";
 import { randomUUID } from "crypto";
+
+// Helper to get user ID from request
+function getUserId(req: Request): string | undefined {
+  const user = req.user as any;
+  return user?.claims?.sub;
+}
+
+// Helper to check operation limits
+async function checkOperationLimit(userId: string): Promise<{ allowed: boolean; remaining: number }> {
+  const user = await storage.getUser(userId);
+  if (!user) return { allowed: false, remaining: 0 };
+  
+  const limit = user.operationsLimit ?? 20;
+  const used = user.operationsUsed ?? 0;
+  
+  if (limit === -1) return { allowed: true, remaining: -1 }; // Unlimited
+  return { allowed: used < limit, remaining: limit - used };
+}
+
+// Helper to increment operation count
+async function incrementOperationCount(userId: string): Promise<void> {
+  const user = await storage.getUser(userId);
+  if (user) {
+    await storage.updateUserOperations(userId, (user.operationsUsed ?? 0) + 1);
+  }
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -142,12 +169,62 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // Upload document
+  // Set up authentication
+  await setupAuth(app);
+
+  // Auth routes
+  app.get("/api/auth/user", isAuthenticated, async (req: Request, res: Response) => {
+    try {
+      const userId = getUserId(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      const user = await storage.getUser(userId);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      res.json(user);
+    } catch (error) {
+      console.error("Error fetching user:", error);
+      res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  // Get user usage stats
+  app.get("/api/auth/usage", isAuthenticated, async (req: Request, res: Response) => {
+    try {
+      const userId = getUserId(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      const user = await storage.getUser(userId);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      res.json({
+        operationsUsed: user.operationsUsed ?? 0,
+        operationsLimit: user.operationsLimit ?? 20,
+        subscriptionTier: user.subscriptionTier ?? "free",
+        isLimited: user.subscriptionTier === "free" || !user.subscriptionTier,
+      });
+    } catch (error) {
+      console.error("Error fetching usage:", error);
+      res.status(500).json({ message: "Failed to fetch usage" });
+    }
+  });
+
+  // Upload document (protected)
   app.post(
     "/api/documents/upload",
+    isAuthenticated,
     upload.single("file"),
     async (req: Request, res: Response) => {
       try {
+        const userId = getUserId(req);
+        if (!userId) {
+          return res.status(401).json({ error: "Unauthorized" });
+        }
+
         if (!req.file) {
           return res.status(400).send("No file uploaded");
         }
@@ -164,7 +241,7 @@ export async function registerRoutes(
           fileSize: req.file.size,
           content: content.trim(),
           uploadedAt: new Date().toISOString(),
-        });
+        }, userId);
 
         res.json({
           document,
@@ -179,15 +256,20 @@ export async function registerRoutes(
     }
   );
 
-  // Get document by ID
-  app.get("/api/documents/:id", async (req: Request, res: Response) => {
+  // Get document by ID (protected)
+  app.get("/api/documents/:id", isAuthenticated, async (req: Request, res: Response) => {
     try {
+      const userId = getUserId(req);
+      if (!userId) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
       const { id } = req.params;
       if (!id || typeof id !== "string") {
         return res.status(400).json({ error: "Invalid document ID" });
       }
       
-      const document = await storage.getDocument(id);
+      const document = await storage.getDocumentByUserId(id, userId);
       if (!document) {
         return res.status(404).json({ error: "Document not found" });
       }
@@ -198,10 +280,15 @@ export async function registerRoutes(
     }
   });
 
-  // Get all documents (history)
-  app.get("/api/documents", async (req: Request, res: Response) => {
+  // Get all documents for user (history)
+  app.get("/api/documents", isAuthenticated, async (req: Request, res: Response) => {
     try {
-      const documents = await storage.getAllDocuments();
+      const userId = getUserId(req);
+      if (!userId) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
+      const documents = await storage.getDocumentsByUser(userId);
       res.json(documents);
     } catch (error) {
       console.error("Get documents error:", error);
@@ -209,10 +296,15 @@ export async function registerRoutes(
     }
   });
 
-  // Delete document
-  app.delete("/api/documents/:id", async (req: Request, res: Response) => {
+  // Delete document (protected)
+  app.delete("/api/documents/:id", isAuthenticated, async (req: Request, res: Response) => {
     try {
-      const success = await storage.deleteDocument(req.params.id);
+      const userId = getUserId(req);
+      if (!userId) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
+      const success = await storage.deleteDocumentByUser(req.params.id, userId);
       if (!success) {
         return res.status(404).send("Document not found");
       }
@@ -223,23 +315,18 @@ export async function registerRoutes(
     }
   });
 
-  // Clear all documents
-  app.delete("/api/documents", async (req: Request, res: Response) => {
-    try {
-      await storage.clearDocuments();
-      res.json({ success: true });
-    } catch (error) {
-      console.error("Clear documents error:", error);
-      res.status(500).send("Failed to clear documents");
-    }
-  });
-
-  // Batch upload multiple documents
+  // Batch upload multiple documents (protected)
   app.post(
     "/api/documents/batch-upload",
+    isAuthenticated,
     upload.array("files", 10),
     async (req: Request, res: Response) => {
       try {
+        const userId = getUserId(req);
+        if (!userId) {
+          return res.status(401).json({ error: "Unauthorized" });
+        }
+
         const files = req.files as Express.Multer.File[];
         if (!files || files.length === 0) {
           return res.status(400).json({ error: "No files uploaded" });
@@ -266,7 +353,7 @@ export async function registerRoutes(
               fileSize: file.size,
               content: content.trim(),
               uploadedAt: new Date().toISOString(),
-            });
+            }, userId);
 
             uploadedDocuments.push(document);
           } catch (err) {
@@ -292,9 +379,14 @@ export async function registerRoutes(
     }
   );
 
-  // Batch process multiple documents
-  app.post("/api/documents/batch-process", async (req: Request, res: Response) => {
+  // Batch process multiple documents (protected with usage limits)
+  app.post("/api/documents/batch-process", isAuthenticated, async (req: Request, res: Response) => {
     try {
+      const userId = getUserId(req);
+      if (!userId) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
       const parseResult = batchProcessRequestSchema.safeParse(req.body);
       if (!parseResult.success) {
         return res.status(400).json({
@@ -309,11 +401,21 @@ export async function registerRoutes(
         return res.status(400).json({ error: "No documents selected" });
       }
 
+      // Check operation limit
+      const limitCheck = await checkOperationLimit(userId);
+      if (!limitCheck.allowed) {
+        return res.status(403).json({ 
+          error: "Operation limit reached",
+          message: "You have reached your monthly operation limit. Please upgrade your plan.",
+          remaining: 0,
+        });
+      }
+
       const results: { documentId: string; filename: string; result: string }[] = [];
       const errors: { documentId: string; error: string }[] = [];
 
       for (const docId of documentIds) {
-        const document = await storage.getDocument(docId);
+        const document = await storage.getDocumentByUserId(docId, userId);
         if (!document) {
           errors.push({ documentId: docId, error: "Document not found" });
           continue;
@@ -387,15 +489,31 @@ export async function registerRoutes(
     }
   });
 
-  // Combined batch upload and process - uploads files and automatically processes them
+  // Combined batch upload and process (protected with usage limits)
   app.post(
     "/api/documents/batch",
+    isAuthenticated,
     upload.array("files", 10),
     async (req: Request, res: Response) => {
       try {
+        const userId = getUserId(req);
+        if (!userId) {
+          return res.status(401).json({ error: "Unauthorized" });
+        }
+
         const files = req.files as Express.Multer.File[];
         if (!files || files.length === 0) {
           return res.status(400).json({ error: "No files uploaded" });
+        }
+
+        // Check operation limit
+        const limitCheck = await checkOperationLimit(userId);
+        if (!limitCheck.allowed) {
+          return res.status(403).json({ 
+            error: "Operation limit reached",
+            message: "You have reached your monthly operation limit. Please upgrade your plan.",
+            remaining: 0,
+          });
         }
 
         // Parse the action from form data
@@ -422,10 +540,8 @@ export async function registerRoutes(
           };
 
           try {
-            // Update status to processing
             resultItem.status = "processing";
 
-            // Extract text from file
             const content = await extractTextFromFile(file.buffer, file.mimetype);
 
             if (!content || content.trim().length === 0) {
@@ -436,19 +552,17 @@ export async function registerRoutes(
               continue;
             }
 
-            // Store the document
             const document = await storage.createDocument({
               filename: file.originalname,
               fileType: getFileType(file.mimetype),
               fileSize: file.size,
               content: content.trim(),
               uploadedAt: new Date().toISOString(),
-            });
+            }, userId);
 
             resultItem.documentId = document.id;
             resultItem.content = content.trim().substring(0, 200) + (content.length > 200 ? "..." : "");
 
-            // Run AI processing
             let aiResult: string;
             if (action === "summarize") {
               aiResult = await summarizeDocument(content, (options.length as any) || "medium");
@@ -458,13 +572,15 @@ export async function registerRoutes(
               aiResult = await summarizeDocument(content, "medium");
             }
 
-            // Store the process result
             await storage.createProcessResult({
               documentId: document.id,
               action: action === "extract_key_points" ? "extract_key_points" : "summarize",
               result: aiResult,
               createdAt: new Date().toISOString(),
-            });
+            }, userId);
+
+            // Increment operation count
+            await incrementOperationCount(userId);
 
             resultItem.result = aiResult;
             resultItem.status = "done";
@@ -498,9 +614,14 @@ export async function registerRoutes(
     }
   );
 
-  // Process document
-  app.post("/api/documents/process", async (req: Request, res: Response) => {
+  // Process document (protected with usage limits)
+  app.post("/api/documents/process", isAuthenticated, async (req: Request, res: Response) => {
     try {
+      const userId = getUserId(req);
+      if (!userId) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
       const parseResult = processRequestSchema.safeParse(req.body);
       if (!parseResult.success) {
         return res.status(400).json({ 
@@ -511,7 +632,17 @@ export async function registerRoutes(
 
       const { documentId, action, options } = parseResult.data;
 
-      const document = await storage.getDocument(documentId);
+      // Check operation limit
+      const limitCheck = await checkOperationLimit(userId);
+      if (!limitCheck.allowed) {
+        return res.status(403).json({ 
+          error: "Operation limit reached",
+          message: "You have reached your monthly operation limit. Please upgrade your plan.",
+          remaining: 0,
+        });
+      }
+
+      const document = await storage.getDocumentByUserId(documentId, userId);
       if (!document) {
         return res.status(404).json({ error: "Document not found" });
       }
@@ -552,12 +683,15 @@ export async function registerRoutes(
         });
       }
 
+      // Increment operation count
+      await incrementOperationCount(userId);
+
       const processResult = await storage.createProcessResult({
         documentId,
         action,
         result,
         createdAt: new Date().toISOString(),
-      });
+      }, userId);
 
       res.json(processResult);
     } catch (error) {
@@ -569,9 +703,14 @@ export async function registerRoutes(
     }
   });
 
-  // Compare two documents
-  app.post("/api/documents/compare", async (req: Request, res: Response) => {
+  // Compare two documents (protected with usage limits)
+  app.post("/api/documents/compare", isAuthenticated, async (req: Request, res: Response) => {
     try {
+      const userId = getUserId(req);
+      if (!userId) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
       const parseResult = compareDocumentsRequestSchema.safeParse(req.body);
       if (!parseResult.success) {
         return res.status(400).json({
@@ -586,9 +725,19 @@ export async function registerRoutes(
         return res.status(400).json({ error: "Cannot compare a document with itself" });
       }
 
+      // Check operation limit
+      const limitCheck = await checkOperationLimit(userId);
+      if (!limitCheck.allowed) {
+        return res.status(403).json({ 
+          error: "Operation limit reached",
+          message: "You have reached your monthly operation limit. Please upgrade your plan.",
+          remaining: 0,
+        });
+      }
+
       const [doc1, doc2] = await Promise.all([
-        storage.getDocument(documentId1),
-        storage.getDocument(documentId2),
+        storage.getDocumentByUserId(documentId1, userId),
+        storage.getDocumentByUserId(documentId2, userId),
       ]);
 
       if (!doc1) {
@@ -605,6 +754,9 @@ export async function registerRoutes(
         doc2.filename,
         comparisonType
       );
+
+      // Increment operation count
+      await incrementOperationCount(userId);
 
       const comparisonResult: ComparisonResult = {
         id: randomUUID(),
@@ -666,9 +818,14 @@ export async function registerRoutes(
     }
   });
 
-  // Process document with template
-  app.post("/api/documents/template-process", async (req: Request, res: Response) => {
+  // Process document with template (protected with usage limits)
+  app.post("/api/documents/template-process", isAuthenticated, async (req: Request, res: Response) => {
     try {
+      const userId = getUserId(req);
+      if (!userId) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
       const parseResult = templateProcessRequestSchema.safeParse(req.body);
       if (!parseResult.success) {
         return res.status(400).json({
@@ -679,7 +836,17 @@ export async function registerRoutes(
 
       const { documentId, templateId, customTitle } = parseResult.data;
 
-      const document = await storage.getDocument(documentId);
+      // Check operation limit
+      const limitCheck = await checkOperationLimit(userId);
+      if (!limitCheck.allowed) {
+        return res.status(403).json({ 
+          error: "Operation limit reached",
+          message: "You have reached your monthly operation limit. Please upgrade your plan.",
+          remaining: 0,
+        });
+      }
+
+      const document = await storage.getDocumentByUserId(documentId, userId);
       if (!document) {
         return res.status(404).json({ error: "Document not found" });
       }
@@ -696,6 +863,9 @@ export async function registerRoutes(
         template.sections,
         customTitle
       );
+
+      // Increment operation count
+      await incrementOperationCount(userId);
 
       const processResult = {
         id: randomUUID(),

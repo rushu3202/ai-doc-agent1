@@ -2,10 +2,16 @@
 
 ## Overview
 
-The AI Document Agent is a productivity-focused web application that enables users to upload documents (PDF, DOCX, XLSX, PPTX, TXT, and images) and perform AI-powered operations on them. The application provides document summarization, text rewriting with different tones, key point extraction, report generation, question answering, document comparison, template-based report generation, and batch processing capabilities. Built with a modern React frontend and Express backend, it leverages OpenAI's GPT-5 model through Replit's AI Integrations service for natural language processing tasks.
+The AI Document Agent is a productivity-focused web application that enables users to upload documents (PDF, DOCX, XLSX, PPTX, TXT, and images) and perform AI-powered operations on them. The application provides document summarization, text rewriting with different tones, key point extraction, report generation, question answering, document comparison, template-based report generation, and batch processing capabilities. Built with a modern React frontend and Express backend, it leverages OpenAI's GPT-5 model through Replit's AI Integrations service for natural language processing tasks. Users must authenticate via Replit Auth (OAuth) to access the application.
 
 ## Recent Changes
 
+- **User Authentication**: Integrated Replit Auth for secure login/logout via OAuth (Google, GitHub, X, Apple, email)
+- **PostgreSQL Database**: Migrated from in-memory storage to PostgreSQL with Drizzle ORM for persistent data
+- **User-Scoped Documents**: All documents are now linked to users - each user only sees their own documents
+- **Operation Limits**: Free users limited to 20 AI operations per month; subscription tiers prepared (Basic £9/mo, Pro £29/mo, Business £79/mo)
+- **Landing Page**: New public landing page with features overview and pricing for unauthenticated users
+- **Protected Routes**: All document API endpoints require authentication
 - **Multiple File Formats**: Added support for Excel (.xlsx), PowerPoint (.pptx), and images (with OCR) in addition to PDF, Word, and text files
 - **Batch Processing**: Users can upload and process up to 10 documents at once
 - **Document Comparison**: Compare two documents side-by-side with AI analysis (full, summary, or key differences)
@@ -84,23 +90,24 @@ Preferred communication style: Simple, everyday language.
 
 ### Data Storage
 
-**Current Implementation**: In-memory storage using `MemStorage` class
-- Documents stored in Map data structure
-- Process results stored separately and linked by document ID
-- Suitable for development and single-instance deployments
+**Current Implementation**: PostgreSQL with Drizzle ORM
+- DatabaseStorage class in `server/storage.ts`
+- All data persisted to PostgreSQL database
+- User-scoped queries ensure data isolation
 
-**Database Configuration**: 
-- Drizzle ORM configured for PostgreSQL (via `drizzle.config.ts`)
-- Schema defined in `shared/schema.ts`
-- Migration support via `drizzle-kit`
-- Database not currently provisioned but infrastructure ready
+**Database Schema** (defined in `shared/schema.ts`):
+- `users` table: User authentication and subscription data
+- `sessions` table: Session management for Replit Auth
+- `documents` table: User documents with content and metadata
+- `process_results` table: AI operation results linked to documents
 
 **Data Models**:
-- `Document`: id, filename, fileType, fileSize, content, uploadedAt
-- `ProcessResult`: id, documentId, action, result, createdAt
-- Zod schemas for runtime validation
+- `User`: id (Replit ID), email, firstName, lastName, profileImageUrl, subscriptionTier, operationsUsed, operationsLimit, stripeCustomerId, stripeSubscriptionId
+- `Document`: id, userId, filename, fileType, fileSize, content, uploadedAt
+- `ProcessResult`: id, documentId, userId, action, result, createdAt
+- Zod schemas for runtime validation and insert types via `drizzle-zod`
 
-**Rationale**: The in-memory storage allows rapid development and testing without database dependencies. The Drizzle ORM setup provides a clear migration path to persistent PostgreSQL storage when scaling requirements demand it.
+**Rationale**: PostgreSQL provides persistent, scalable storage with ACID compliance. User-scoped queries ensure data isolation, and the schema supports future subscription/billing features.
 
 ### Build and Deployment
 
@@ -119,6 +126,7 @@ Preferred communication style: Simple, everyday language.
 - `DATABASE_URL` - PostgreSQL connection string (when database provisioned)
 - `AI_INTEGRATIONS_OPENAI_BASE_URL` - Replit AI service endpoint
 - `AI_INTEGRATIONS_OPENAI_API_KEY` - Replit AI service authentication
+- `SESSION_SECRET` - Secret key for session encryption (required for Replit Auth)
 - `NODE_ENV` - Development/production mode
 
 ## External Dependencies
@@ -153,15 +161,15 @@ Preferred communication style: Simple, everyday language.
 
 **ESBuild**: Fast JavaScript/TypeScript bundler for server code
 
-### Database (Configured but Not Active)
+### Database
 
-**PostgreSQL**: Planned relational database for persistent storage
+**PostgreSQL**: Relational database for persistent storage (via Neon)
 
 **Drizzle ORM**: Type-safe ORM with migration support, configured for PostgreSQL dialect
 
 **pg**: PostgreSQL client library for Node.js
 
-**connect-pg-simple**: PostgreSQL session store (for future session management)
+**connect-pg-simple**: PostgreSQL session store for Replit Auth sessions
 
 ### Supporting Libraries
 
