@@ -1,14 +1,19 @@
 import { useCallback, useState } from "react";
 import { useDropzone } from "react-dropzone";
-import { FileText, Upload, X, FileIcon, File } from "lucide-react";
+import { FileText, Upload, X, FileIcon, File, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
 
 interface DocumentUploadProps {
   onFileUpload: (file: File) => void;
+  onBatchUpload?: (files: File[]) => void;
   isUploading: boolean;
   acceptedFile: File | null;
+  acceptedFiles?: File[];
   onClearFile: () => void;
+  onClearFiles?: () => void;
+  batchMode?: boolean;
 }
 
 const fileTypeIcons: Record<string, React.ReactNode> = {
@@ -27,24 +32,32 @@ function formatFileSize(bytes: number): string {
 
 export function DocumentUpload({
   onFileUpload,
+  onBatchUpload,
   isUploading,
   acceptedFile,
+  acceptedFiles = [],
   onClearFile,
+  onClearFiles,
+  batchMode = false,
 }: DocumentUploadProps) {
   const [dragError, setDragError] = useState<string | null>(null);
 
   const onDrop = useCallback(
-    (acceptedFiles: File[], rejectedFiles: any[]) => {
+    (droppedFiles: File[], rejectedFiles: any[]) => {
       setDragError(null);
       if (rejectedFiles.length > 0) {
-        setDragError("Please upload a PDF, Word document (.docx), or text file (.txt)");
+        setDragError("Please upload PDF, Word document (.docx), or text file (.txt)");
         return;
       }
-      if (acceptedFiles.length > 0) {
-        onFileUpload(acceptedFiles[0]);
+      if (droppedFiles.length > 0) {
+        if (batchMode && onBatchUpload) {
+          onBatchUpload(droppedFiles);
+        } else {
+          onFileUpload(droppedFiles[0]);
+        }
       }
     },
-    [onFileUpload]
+    [onFileUpload, onBatchUpload, batchMode]
   );
 
   const { getRootProps, getInputProps, isDragActive, isDragReject } = useDropzone({
@@ -54,11 +67,60 @@ export function DocumentUpload({
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
       "text/plain": [".txt"],
     },
-    maxFiles: 1,
+    maxFiles: batchMode ? 10 : 1,
+    multiple: batchMode,
     disabled: isUploading,
   });
 
-  if (acceptedFile) {
+  // Batch mode with multiple files
+  if (batchMode && acceptedFiles.length > 0) {
+    return (
+      <div className="border-2 border-dashed border-border rounded-lg p-6 bg-card">
+        <div className="flex items-center justify-between gap-4 mb-4">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-5 w-5 text-green-500" />
+            <span className="font-medium">
+              {acceptedFiles.length} file{acceptedFiles.length > 1 ? "s" : ""} ready
+            </span>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onClearFiles}
+            disabled={isUploading}
+            data-testid="button-clear-all-files"
+          >
+            Clear all
+          </Button>
+        </div>
+        
+        <div className="space-y-2 max-h-[200px] overflow-auto">
+          {acceptedFiles.map((file, index) => (
+            <div 
+              key={`${file.name}-${index}`}
+              className="flex items-center gap-3 p-2 rounded-md bg-muted/30"
+            >
+              {fileTypeIcons[file.type] || <File className="h-4 w-4 text-muted-foreground" />}
+              <span className="flex-1 truncate text-sm">{file.name}</span>
+              <span className="text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
+            </div>
+          ))}
+        </div>
+
+        {isUploading && (
+          <div className="mt-4">
+            <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+              <div className="h-full bg-primary rounded-full animate-pulse w-2/3" />
+            </div>
+            <p className="text-sm text-muted-foreground mt-2">Processing documents...</p>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Single file mode with file selected
+  if (!batchMode && acceptedFile) {
     return (
       <div className="border-2 border-dashed border-border rounded-lg p-6 bg-card">
         <div className="flex items-center justify-between gap-4">
@@ -107,7 +169,7 @@ export function DocumentUpload({
       )}
       data-testid="dropzone-upload"
     >
-      <input {...getInputProps()} data-testid="input-file-upload" />
+      <input {...getInputProps()} multiple={batchMode} data-testid="input-file-upload" />
       
       <div
         className={cn(
@@ -124,16 +186,23 @@ export function DocumentUpload({
       </div>
 
       {isDragActive ? (
-        <p className="text-lg font-medium text-primary">Drop your file here</p>
+        <p className="text-lg font-medium text-primary">
+          Drop your file{batchMode ? "s" : ""} here
+        </p>
       ) : (
         <>
           <p className="text-lg font-medium mb-1">
-            Drop your document here or{" "}
+            Drop your document{batchMode ? "s" : ""} here or{" "}
             <span className="text-primary">browse</span>
           </p>
           <p className="text-sm text-muted-foreground">
             Supports PDF, Word (.docx), and Text (.txt) files
           </p>
+          {batchMode && (
+            <Badge variant="secondary" className="mt-2">
+              Up to 10 files at once
+            </Badge>
+          )}
         </>
       )}
 

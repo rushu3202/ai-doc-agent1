@@ -62,3 +62,29 @@ export interface DocumentHistoryItem {
   fileType: "pdf" | "docx" | "txt";
   uploadedAt: string;
 }
+
+// Batch processing schemas
+export const batchProcessRequestSchema = z.object({
+  documentIds: z.array(z.string()),
+  action: processActionSchema,
+  options: z.object({
+    length: summarizeLengthSchema.optional(),
+    tone: rewriteToneSchema.optional(),
+    question: z.string().optional(),
+    reportTitle: z.string().optional(),
+  }).optional(),
+});
+
+export type BatchProcessRequest = z.infer<typeof batchProcessRequestSchema>;
+
+export const batchProcessResultSchema = z.object({
+  results: z.array(z.object({
+    documentId: z.string(),
+    filename: z.string(),
+    result: z.string(),
+  })),
+  action: processActionSchema,
+  processedAt: z.string(),
+});
+
+export type BatchProcessResult = z.infer<typeof batchProcessResultSchema>;

@@ -3,6 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 interface ProcessingSkeletonProps {
   action: string;
+  batchCount?: number;
 }
 
 const actionMessages: Record<string, string> = {
@@ -14,13 +15,30 @@ const actionMessages: Record<string, string> = {
   upload: "Processing document...",
 };
 
-export function ProcessingSkeleton({ action }: ProcessingSkeletonProps) {
+const batchActionMessages: Record<string, string> = {
+  summarize: "Generating summaries...",
+  rewrite: "Rewriting documents...",
+  extract_key_points: "Extracting key points...",
+  generate_report: "Generating reports...",
+  answer_question: "Finding answers...",
+  upload: "Processing documents...",
+};
+
+export function ProcessingSkeleton({ action, batchCount }: ProcessingSkeletonProps) {
+  const isBatch = batchCount && batchCount > 1;
+  const messages = isBatch ? batchActionMessages : actionMessages;
+  
   return (
     <div className="border-t pt-8" data-testid={`skeleton-${action}`}>
       <div className="flex items-center gap-3 mb-6">
         <Loader2 className="h-5 w-5 animate-spin text-primary" />
         <span className="text-lg font-medium">
-          {actionMessages[action] || "Processing..."}
+          {messages[action] || "Processing..."}
+          {isBatch && (
+            <span className="text-muted-foreground ml-2">
+              ({batchCount} documents)
+            </span>
+          )}
         </span>
       </div>
       

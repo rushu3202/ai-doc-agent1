@@ -14,8 +14,8 @@ import {
   generateReport,
   answerQuestion,
 } from "./openai";
-import { processRequestSchema } from "@shared/schema";
-import type { Document } from "@shared/schema";
+import { processRequestSchema, batchProcessRequestSchema } from "@shared/schema";
+import type { Document, BatchProcessResult } from "@shared/schema";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -158,6 +158,159 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Clear documents error:", error);
       res.status(500).send("Failed to clear documents");
+    }
+  });
+
+  // Batch upload multiple documents
+  app.post(
+    "/api/documents/batch-upload",
+    upload.array("files", 10),
+    async (req: Request, res: Response) => {
+      try {
+        const files = req.files as Express.Multer.File[];
+        if (!files || files.length === 0) {
+          return res.status(400).json({ error: "No files uploaded" });
+        }
+
+        const uploadedDocuments: Document[] = [];
+        const errors: { filename: string; error: string }[] = [];
+
+        for (const file of files) {
+          try {
+            const content = await extractTextFromFile(file.buffer, file.mimetype);
+
+            if (!content || content.trim().length === 0) {
+              errors.push({
+                filename: file.originalname,
+                error: "Could not extract text from the file",
+              });
+              continue;
+            }
+
+            const document = await storage.createDocument({
+              filename: file.originalname,
+              fileType: getFileType(file.mimetype),
+              fileSize: file.size,
+              content: content.trim(),
+              uploadedAt: new Date().toISOString(),
+            });
+
+            uploadedDocuments.push(document);
+          } catch (err) {
+            errors.push({
+              filename: file.originalname,
+              error: err instanceof Error ? err.message : "Failed to process file",
+            });
+          }
+        }
+
+        res.json({
+          documents: uploadedDocuments,
+          errors,
+          message: `Successfully uploaded ${uploadedDocuments.length} of ${files.length} documents.`,
+        });
+      } catch (error) {
+        console.error("Batch upload error:", error);
+        res.status(500).json({
+          error: "Failed to upload documents",
+          details: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
+    }
+  );
+
+  // Batch process multiple documents
+  app.post("/api/documents/batch-process", async (req: Request, res: Response) => {
+    try {
+      const parseResult = batchProcessRequestSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({
+          error: "Invalid request",
+          details: parseResult.error.message,
+        });
+      }
+
+      const { documentIds, action, options } = parseResult.data;
+
+      if (documentIds.length === 0) {
+        return res.status(400).json({ error: "No documents selected" });
+      }
+
+      const results: { documentId: string; filename: string; result: string }[] = [];
+      const errors: { documentId: string; error: string }[] = [];
+
+      for (const docId of documentIds) {
+        const document = await storage.getDocument(docId);
+        if (!document) {
+          errors.push({ documentId: docId, error: "Document not found" });
+          continue;
+        }
+
+        try {
+          let result: string;
+
+          switch (action) {
+            case "summarize":
+              result = await summarizeDocument(document.content, options?.length || "medium");
+              break;
+            case "rewrite":
+              result = await rewriteText(document.content, options?.tone || "professional");
+              break;
+            case "extract_key_points":
+              result = await extractKeyPoints(document.content);
+              break;
+            case "generate_report":
+              result = await generateReport(
+                document.content,
+                options?.reportTitle || document.filename
+              );
+              break;
+            case "answer_question":
+              if (!options?.question) {
+                errors.push({ documentId: docId, error: "Question is required" });
+                continue;
+              }
+              result = await answerQuestion(document.content, options.question);
+              break;
+            default:
+              errors.push({ documentId: docId, error: "Invalid action" });
+              continue;
+          }
+
+          results.push({
+            documentId: docId,
+            filename: document.filename,
+            result,
+          });
+
+          // Store the result
+          await storage.createProcessResult({
+            documentId: docId,
+            action,
+            result,
+            createdAt: new Date().toISOString(),
+          });
+        } catch (aiError) {
+          errors.push({
+            documentId: docId,
+            error: aiError instanceof Error ? aiError.message : "AI processing failed",
+          });
+        }
+      }
+
+      const batchResult: BatchProcessResult = {
+        results,
+        action,
+        processedAt: new Date().toISOString(),
+      };
+
+      res.json({ ...batchResult, errors });
+    } catch (error) {
+      console.error("Batch process error:", error);
+      res.status(500).json({
+        error: "Failed to process documents",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
     }
   });
 

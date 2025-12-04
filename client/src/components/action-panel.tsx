@@ -35,6 +35,7 @@ interface ActionPanelProps {
   isProcessing: boolean;
   currentAction: ProcessAction | null;
   disabled: boolean;
+  batchMode?: boolean;
 }
 
 const summarizeLengths: { value: SummarizeLength; label: string }[] = [
@@ -50,7 +51,7 @@ const rewriteTones: { value: RewriteTone; label: string }[] = [
   { value: "casual", label: "Casual" },
 ];
 
-export function ActionPanel({ onAction, isProcessing, currentAction, disabled }: ActionPanelProps) {
+export function ActionPanel({ onAction, isProcessing, currentAction, disabled, batchMode }: ActionPanelProps) {
   const [questionDialogOpen, setQuestionDialogOpen] = useState(false);
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   const [question, setQuestion] = useState("");
