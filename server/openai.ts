@@ -192,3 +192,39 @@ ${content2}`,
 
   return response.choices[0]?.message?.content || "Unable to compare documents.";
 }
+
+export async function processWithTemplate(
+  content: string,
+  templateName: string,
+  promptTemplate: string,
+  sections: string[],
+  customTitle?: string
+): Promise<string> {
+  const sectionsList = sections.map((s, i) => `${i + 1}. ${s}`).join("\n");
+  
+  const response = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: "system",
+        content: `You are an expert document analyst specializing in generating structured reports using templates. 
+        
+You are using the "${templateName}" template${customTitle ? ` for a report titled "${customTitle}"` : ""}.
+
+The output should be organized into these sections:
+${sectionsList}
+
+${promptTemplate}
+
+Format your response with clear markdown headings (##) for each section. Be thorough but concise.`,
+      },
+      {
+        role: "user",
+        content: `Please analyze and process the following document using the template guidelines:\n\n${content}`,
+      },
+    ],
+    max_completion_tokens: 4096,
+  });
+
+  return response.choices[0]?.message?.content || "Unable to process document with template.";
+}

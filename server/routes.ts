@@ -14,8 +14,10 @@ import {
   generateReport,
   answerQuestion,
   compareDocuments,
+  processWithTemplate,
 } from "./openai";
-import { processRequestSchema, batchProcessRequestSchema, compareDocumentsRequestSchema } from "@shared/schema";
+import { processRequestSchema, batchProcessRequestSchema, compareDocumentsRequestSchema, templateProcessRequestSchema } from "@shared/schema";
+import { documentTemplates, getTemplateById, templateCategories } from "@shared/templates";
 import type { Document, BatchProcessResult, ComparisonResult } from "@shared/schema";
 import { randomUUID } from "crypto";
 
@@ -440,6 +442,95 @@ export async function registerRoutes(
       console.error("Comparison error:", error);
       res.status(500).json({
         error: "Failed to compare documents",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  });
+
+  // Get all templates
+  app.get("/api/templates", async (req: Request, res: Response) => {
+    try {
+      res.json({
+        templates: documentTemplates,
+        categories: templateCategories,
+      });
+    } catch (error) {
+      console.error("Get templates error:", error);
+      res.status(500).json({ error: "Failed to retrieve templates" });
+    }
+  });
+
+  // Get templates by category
+  app.get("/api/templates/category/:category", async (req: Request, res: Response) => {
+    try {
+      const { category } = req.params;
+      const filtered = documentTemplates.filter(t => t.category === category);
+      res.json(filtered);
+    } catch (error) {
+      console.error("Get templates by category error:", error);
+      res.status(500).json({ error: "Failed to retrieve templates" });
+    }
+  });
+
+  // Get single template by ID
+  app.get("/api/templates/:id", async (req: Request, res: Response) => {
+    try {
+      const template = getTemplateById(req.params.id);
+      if (!template) {
+        return res.status(404).json({ error: "Template not found" });
+      }
+      res.json(template);
+    } catch (error) {
+      console.error("Get template error:", error);
+      res.status(500).json({ error: "Failed to retrieve template" });
+    }
+  });
+
+  // Process document with template
+  app.post("/api/documents/template-process", async (req: Request, res: Response) => {
+    try {
+      const parseResult = templateProcessRequestSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({
+          error: "Invalid request",
+          details: parseResult.error.message,
+        });
+      }
+
+      const { documentId, templateId, customTitle } = parseResult.data;
+
+      const document = await storage.getDocument(documentId);
+      if (!document) {
+        return res.status(404).json({ error: "Document not found" });
+      }
+
+      const template = getTemplateById(templateId);
+      if (!template) {
+        return res.status(404).json({ error: "Template not found" });
+      }
+
+      const result = await processWithTemplate(
+        document.content,
+        template.name,
+        template.promptTemplate,
+        template.sections,
+        customTitle
+      );
+
+      const processResult = {
+        id: randomUUID(),
+        documentId,
+        templateId,
+        templateName: template.name,
+        result,
+        createdAt: new Date().toISOString(),
+      };
+
+      res.json(processResult);
+    } catch (error) {
+      console.error("Template process error:", error);
+      res.status(500).json({
+        error: "Failed to process document with template",
         details: error instanceof Error ? error.message : "Unknown error",
       });
     }

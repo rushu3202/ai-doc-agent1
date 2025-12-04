@@ -110,3 +110,44 @@ export const comparisonResultSchema = z.object({
 });
 
 export type ComparisonResult = z.infer<typeof comparisonResultSchema>;
+
+// Document templates schema
+export const templateCategorySchema = z.enum([
+  "hr",
+  "business",
+  "technical",
+  "legal",
+  "academic"
+]);
+export type TemplateCategory = z.infer<typeof templateCategorySchema>;
+
+export const documentTemplateSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  category: templateCategorySchema,
+  sections: z.array(z.string()),
+  promptTemplate: z.string(),
+  icon: z.string().optional(),
+});
+
+export type DocumentTemplate = z.infer<typeof documentTemplateSchema>;
+
+export const templateProcessRequestSchema = z.object({
+  documentId: z.string(),
+  templateId: z.string(),
+  customTitle: z.string().optional(),
+});
+
+export type TemplateProcessRequest = z.infer<typeof templateProcessRequestSchema>;
+
+export const templateProcessResultSchema = z.object({
+  id: z.string(),
+  documentId: z.string(),
+  templateId: z.string(),
+  templateName: z.string(),
+  result: z.string(),
+  createdAt: z.string(),
+});
+
+export type TemplateProcessResult = z.infer<typeof templateProcessResultSchema>;

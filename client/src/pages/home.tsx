@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Sparkles, Layers, FileText, ArrowLeftRight } from "lucide-react";
+import { Sparkles, Layers, FileText, ArrowLeftRight, LayoutTemplate } from "lucide-react";
 import { DocumentUpload } from "@/components/document-upload";
 import { DocumentViewer } from "@/components/document-viewer";
 import { ActionPanel } from "@/components/action-panel";
@@ -9,6 +9,8 @@ import { ProcessingSkeleton } from "@/components/processing-skeleton";
 import { BatchOutputSection } from "@/components/batch-output-section";
 import { ComparePanel } from "@/components/compare-panel";
 import { ComparisonOutput } from "@/components/comparison-output";
+import { TemplatesPanel } from "@/components/templates-panel";
+import { TemplateOutput } from "@/components/template-output";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,10 +21,11 @@ import type {
   RewriteTone,
   ProcessResult,
   BatchProcessResult,
-  ComparisonResult
+  ComparisonResult,
+  TemplateProcessResult
 } from "@shared/schema";
 
-type ViewMode = "single" | "batch" | "compare";
+type ViewMode = "single" | "batch" | "compare" | "templates";
 
 interface ProcessOptions {
   length?: SummarizeLength;
@@ -58,17 +61,19 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
   const [currentAction, setCurrentAction] = useState<ProcessAction | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("single");
   const [comparisonResult, setComparisonResult] = useState<ComparisonResult | null>(null);
+  const [templateResults, setTemplateResults] = useState<TemplateProcessResult[]>([]);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   // Fetch all documents for compare mode
   const { data: allDocuments = [] } = useQuery<Document[]>({
     queryKey: ["/api/documents"],
-    enabled: viewMode === "compare",
+    enabled: viewMode === "compare" || viewMode === "templates",
   });
 
   const batchMode = viewMode === "batch";
   const compareMode = viewMode === "compare";
+  const templatesMode = viewMode === "templates";
 
   // Single file upload
   const uploadMutation = useMutation({
@@ -291,11 +296,16 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
     setOutputs([]);
     setBatchOutputs([]);
     setComparisonResult(null);
+    setTemplateResults([]);
   }, [viewMode, setActiveDocument]);
 
   const isProcessing = batchMode ? batchProcessMutation.isPending : processMutation.isPending;
   const isUploading = batchMode ? batchUploadMutation.isPending : uploadMutation.isPending;
-  const hasContent = batchMode ? uploadedDocuments.length > 0 : !!activeDocument;
+  const hasContent = batchMode 
+    ? uploadedDocuments.length > 0 
+    : templatesMode 
+      ? allDocuments.length > 0 
+      : !!activeDocument;
 
   return (
     <div className="flex-1 overflow-auto">
@@ -349,6 +359,19 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
                 <ArrowLeftRight className="h-4 w-4" />
                 Compare
               </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => switchMode("templates")}
+                className={cn(
+                  "gap-2",
+                  viewMode === "templates" && "bg-background shadow-sm"
+                )}
+                data-testid="button-templates-mode"
+              >
+                <LayoutTemplate className="h-4 w-4" />
+                Templates
+              </Button>
             </div>
           </div>
           <p className="text-muted-foreground mt-2">
@@ -356,12 +379,14 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
               ? "Upload multiple documents and process them all at once with AI."
               : viewMode === "compare"
               ? "Compare two documents and analyze their similarities and differences."
+              : viewMode === "templates"
+              ? "Use predefined templates to generate structured reports from your documents."
               : "Upload a document and let AI help you summarize, rewrite, extract key points, or answer questions."
             }
           </p>
         </div>
 
-        {!compareMode && (
+        {!compareMode && !templatesMode && (
           <section className="mb-8">
             <DocumentUpload
               onFileUpload={handleFileUpload}
@@ -377,7 +402,7 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
         )}
 
         {/* Single mode with document */}
-        {!batchMode && !compareMode && activeDocument && (
+        {!batchMode && !compareMode && !templatesMode && activeDocument && (
           <>
             <section className="mb-8">
               <h2 className="text-xl font-semibold mb-4">Document Preview</h2>
@@ -484,8 +509,64 @@ export default function Home({ activeDocument, setActiveDocument, onDocumentUplo
           </>
         )}
 
+        {/* Templates mode */}
+        {templatesMode && (
+          <>
+            {allDocuments.length > 0 ? (
+              <>
+                <section className="mb-8">
+                  <h2 className="text-xl font-semibold mb-4">Select a Document</h2>
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                    {allDocuments.map((doc) => (
+                      <button
+                        key={doc.id}
+                        onClick={() => setActiveDocument(doc)}
+                        className={cn(
+                          "flex items-center gap-2 p-3 rounded-lg border text-left transition-colors hover-elevate",
+                          activeDocument?.id === doc.id && "bg-primary/10 border-primary"
+                        )}
+                        data-testid={`button-select-template-doc-${doc.id}`}
+                      >
+                        <FileText className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                        <span className="text-sm truncate">{doc.filename}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {activeDocument && (
+                  <section className="mb-8">
+                    <h2 className="text-xl font-semibold mb-4">Choose a Template</h2>
+                    <TemplatesPanel 
+                      document={activeDocument}
+                      onTemplateProcessComplete={(result) => {
+                        setTemplateResults(prev => [result, ...prev]);
+                      }}
+                    />
+                  </section>
+                )}
+
+                {templateResults.length > 0 && (
+                  <section className="space-y-8">
+                    {templateResults.map((result, index) => (
+                      <TemplateOutput key={`${result.id}-${index}`} result={result} />
+                    ))}
+                  </section>
+                )}
+              </>
+            ) : (
+              <div className="text-center py-12">
+                <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                <p className="text-muted-foreground">
+                  Upload documents first to use templates. Switch to Single or Batch mode to upload.
+                </p>
+              </div>
+            )}
+          </>
+        )}
+
         {/* Empty state */}
-        {!hasContent && !selectedFile && selectedFiles.length === 0 && !compareMode && (
+        {!hasContent && !selectedFile && selectedFiles.length === 0 && !compareMode && !templatesMode && (
           <div className="text-center py-12">
             <p className="text-muted-foreground">
               {batchMode 
