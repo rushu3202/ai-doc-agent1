@@ -1,37 +1,63 @@
-import { type User, type InsertUser } from "@shared/schema";
 import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import type { Document, ProcessResult } from "@shared/schema";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getDocument(id: string): Promise<Document | undefined>;
+  createDocument(doc: Omit<Document, "id">): Promise<Document>;
+  getAllDocuments(): Promise<Document[]>;
+  deleteDocument(id: string): Promise<boolean>;
+  clearDocuments(): Promise<void>;
+  
+  createProcessResult(result: Omit<ProcessResult, "id">): Promise<ProcessResult>;
+  getProcessResultsByDocument(documentId: string): Promise<ProcessResult[]>;
 }
 
 export class MemStorage implements IStorage {
-  private users: Map<string, User>;
+  private documents: Map<string, Document>;
+  private processResults: Map<string, ProcessResult>;
 
   constructor() {
-    this.users = new Map();
+    this.documents = new Map();
+    this.processResults = new Map();
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getDocument(id: string): Promise<Document | undefined> {
+    return this.documents.get(id);
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
+  async createDocument(doc: Omit<Document, "id">): Promise<Document> {
+    const id = randomUUID();
+    const document: Document = { ...doc, id };
+    this.documents.set(id, document);
+    return document;
+  }
+
+  async getAllDocuments(): Promise<Document[]> {
+    return Array.from(this.documents.values()).sort(
+      (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
     );
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
+  async deleteDocument(id: string): Promise<boolean> {
+    return this.documents.delete(id);
+  }
+
+  async clearDocuments(): Promise<void> {
+    this.documents.clear();
+    this.processResults.clear();
+  }
+
+  async createProcessResult(result: Omit<ProcessResult, "id">): Promise<ProcessResult> {
     const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+    const processResult: ProcessResult = { ...result, id };
+    this.processResults.set(id, processResult);
+    return processResult;
+  }
+
+  async getProcessResultsByDocument(documentId: string): Promise<ProcessResult[]> {
+    return Array.from(this.processResults.values())
+      .filter((r) => r.documentId === documentId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 }
 

@@ -1,0 +1,146 @@
+import OpenAI from "openai";
+import type { SummarizeLength, RewriteTone } from "@shared/schema";
+
+// This is using Replit's AI Integrations service, which provides OpenAI-compatible API access without requiring your own API key.
+const openai = new OpenAI({
+  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+});
+
+// the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
+const MODEL = "gpt-5";
+
+export async function summarizeDocument(
+  content: string,
+  length: SummarizeLength = "medium"
+): Promise<string> {
+  const lengthInstructions = {
+    short: "Provide a very brief summary in 1-2 short paragraphs (50-100 words).",
+    medium: "Provide a comprehensive summary in 3-4 paragraphs (150-250 words).",
+    long: "Provide a detailed summary covering all major points (300-500 words).",
+  };
+
+  const response = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: "system",
+        content: `You are a document summarization expert. Your task is to create clear, accurate summaries that capture the essential information from documents. ${lengthInstructions[length]}`,
+      },
+      {
+        role: "user",
+        content: `Please summarize the following document:\n\n${content}`,
+      },
+    ],
+    max_completion_tokens: 1024,
+  });
+
+  return response.choices[0]?.message?.content || "Unable to generate summary.";
+}
+
+export async function rewriteText(
+  content: string,
+  tone: RewriteTone = "professional"
+): Promise<string> {
+  const toneInstructions = {
+    professional:
+      "Rewrite in a professional, business-appropriate tone. Use formal language, avoid colloquialisms, and maintain clarity.",
+    simple:
+      "Rewrite in simple, easy-to-understand English. Use short sentences, common words, and avoid jargon. Aim for a 6th-grade reading level.",
+    formal:
+      "Rewrite in a highly formal, academic tone. Use sophisticated vocabulary, complex sentence structures, and maintain an authoritative voice.",
+    casual:
+      "Rewrite in a casual, conversational tone. Use friendly language, contractions, and a relaxed style while keeping the meaning clear.",
+  };
+
+  const response = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: "system",
+        content: `You are an expert editor and writer. ${toneInstructions[tone]} Preserve all the key information and meaning from the original text.`,
+      },
+      {
+        role: "user",
+        content: `Please rewrite the following text:\n\n${content}`,
+      },
+    ],
+    max_completion_tokens: 4096,
+  });
+
+  return response.choices[0]?.message?.content || "Unable to rewrite text.";
+}
+
+export async function extractKeyPoints(content: string): Promise<string> {
+  const response = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: "system",
+        content:
+          "You are an expert at analyzing documents and extracting key information. Extract the main points, important facts, and key takeaways from documents. Format your response as a bulleted list with clear, concise points. Each point should be on its own line starting with a bullet point (-).",
+      },
+      {
+        role: "user",
+        content: `Please extract the key points from the following document:\n\n${content}`,
+      },
+    ],
+    max_completion_tokens: 2048,
+  });
+
+  return response.choices[0]?.message?.content || "Unable to extract key points.";
+}
+
+export async function generateReport(
+  content: string,
+  title: string = "Document Report"
+): Promise<string> {
+  const response = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: "system",
+        content: `You are a professional report writer. Create a well-structured, formal report based on the provided document content. The report should include:
+
+1. Title (use the provided title)
+2. Executive Summary
+3. Key Findings
+4. Detailed Analysis
+5. Conclusions
+6. Recommendations (if applicable)
+
+Format the report professionally with clear section headings and numbered sections.`,
+      },
+      {
+        role: "user",
+        content: `Create a professional report titled "${title}" based on the following document:\n\n${content}`,
+      },
+    ],
+    max_completion_tokens: 4096,
+  });
+
+  return response.choices[0]?.message?.content || "Unable to generate report.";
+}
+
+export async function answerQuestion(
+  content: string,
+  question: string
+): Promise<string> {
+  const response = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: "system",
+        content:
+          "You are a helpful assistant that answers questions based on document content. Only answer based on the information provided in the document. If the document doesn't contain enough information to answer the question, clearly state that. Be accurate, helpful, and cite specific parts of the document when relevant.",
+      },
+      {
+        role: "user",
+        content: `Based on the following document, please answer this question: "${question}"\n\nDocument:\n${content}`,
+      },
+    ],
+    max_completion_tokens: 2048,
+  });
+
+  return response.choices[0]?.message?.content || "Unable to answer the question.";
+}

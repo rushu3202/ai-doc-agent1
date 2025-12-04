@@ -1,18 +1,64 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+export const documentSchema = z.object({
+  id: z.string(),
+  filename: z.string(),
+  fileType: z.enum(["pdf", "docx", "txt"]),
+  fileSize: z.number(),
+  content: z.string(),
+  uploadedAt: z.string(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+export type Document = z.infer<typeof documentSchema>;
+
+export const summarizeLengthSchema = z.enum(["short", "medium", "long"]);
+export type SummarizeLength = z.infer<typeof summarizeLengthSchema>;
+
+export const rewriteToneSchema = z.enum(["professional", "simple", "formal", "casual"]);
+export type RewriteTone = z.infer<typeof rewriteToneSchema>;
+
+export const processActionSchema = z.enum([
+  "summarize",
+  "rewrite",
+  "extract_key_points",
+  "generate_report",
+  "answer_question"
+]);
+export type ProcessAction = z.infer<typeof processActionSchema>;
+
+export const processRequestSchema = z.object({
+  documentId: z.string(),
+  action: processActionSchema,
+  options: z.object({
+    length: summarizeLengthSchema.optional(),
+    tone: rewriteToneSchema.optional(),
+    question: z.string().optional(),
+    reportTitle: z.string().optional(),
+  }).optional(),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+export type ProcessRequest = z.infer<typeof processRequestSchema>;
+
+export const processResultSchema = z.object({
+  id: z.string(),
+  documentId: z.string(),
+  action: processActionSchema,
+  result: z.string(),
+  createdAt: z.string(),
+});
+
+export type ProcessResult = z.infer<typeof processResultSchema>;
+
+export const uploadResponseSchema = z.object({
+  document: documentSchema,
+  message: z.string(),
+});
+
+export type UploadResponse = z.infer<typeof uploadResponseSchema>;
+
+export interface DocumentHistoryItem {
+  id: string;
+  filename: string;
+  fileType: "pdf" | "docx" | "txt";
+  uploadedAt: string;
+}
