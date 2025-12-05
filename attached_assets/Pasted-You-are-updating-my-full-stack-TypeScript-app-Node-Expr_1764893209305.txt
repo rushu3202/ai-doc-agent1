@@ -1,0 +1,159 @@
+You are updating my full-stack TypeScript app (Node/Express + React + PostgreSQL).
+
+Your job: 
+⭐ Add FULL Stripe subscription billing (Basic, Pro, Business) end-to-end
+⭐ Automatically fix ALL errors
+⭐ Create missing folders/files
+⭐ Adjust imports automatically
+⭐ Ensure the entire app runs successfully after changes
+
+Follow EVERYTHING below EXACTLY.
+
+================================================
+= 0) BEFORE YOU START — VERY IMPORTANT ==========
+================================================
+- Detect and fix TypeScript import paths automatically
+- Create any missing folders automatically
+- Ensure all new files use TypeScript (.ts / .tsx)
+- Do NOT break existing document features, auth, DB, or API routes
+- After coding, run the app, fix ANY errors, and rerun until clean
+
+================================================
+= 1) BACKEND BILLING SYSTEM (Node + Express) ====
+================================================
+
+CREATE FILE: server/billing.ts  
+Implement a complete billing router containing:
+
+### ROUTE: POST /api/billing/create-checkout-session
+Input:
+{ plan: "basic" | "pro" | "business" }
+
+Steps:
+1) Read correct price ID from ENV:
+   STRIPE_PRICE_BASIC
+   STRIPE_PRICE_PRO
+   STRIPE_PRICE_BUSINESS
+
+2) Create/reuse Stripe customer for logged-in user
+   - Store stripeCustomerId in DB if new
+
+3) Create Stripe Checkout Session:
+   mode = "subscription"
+   success_url = DOMAIN + "/billing/success"
+   cancel_url = DOMAIN + "/dashboard"
+   metadata:
+      userId
+      plan
+
+4) Return:
+{ url: session.url }
+
+### ROUTE: POST /api/billing/webhook
+REQUIRE raw express body:
+express.raw({ type: "application/json" })
+
+Steps:
+- Verify signature with STRIPE_WEBHOOK_SECRET
+- Handle "checkout.session.completed"
+  → Extract subscriptionId
+  → Extract customerId
+  → Extract plan from metadata
+  → Update user record:
+      plan
+      stripeCustomerId
+      stripeSubscriptionId
+  → Insert into billing_records table
+
+Export router as billingRouter.
+
+================================================
+= 2) MODIFY server/index.ts =====================
+================================================
+- Mount webhook BEFORE json middleware:
+  app.post("/api/billing/webhook", express.raw({ type: "application/json" }), billingRouter);
+
+- For all other billing routes:
+  app.use("/api/billing", express.json(), billingRouter);
+
+Ensure imports are correct.
+
+================================================
+= 3) DATABASE UPDATES ===========================
+================================================
+Add to existing users table (if not present):
+- stripeCustomerId TEXT
+- stripeSubscriptionId TEXT
+- plan TEXT DEFAULT 'free'
+
+Add new table:
+billing_records:
+- id SERIAL PK
+- userId INTEGER
+- event TEXT
+- createdAt TIMESTAMP DEFAULT NOW()
+
+Run prisma or drizzle migration (whichever the project uses).
+
+================================================
+= 4) FRONTEND (React + TypeScript) ==============
+================================================
+
+CREATE COMPONENT: client/src/components/UpgradeButton.tsx
+
+Props:
+plan: "basic" | "pro" | "business"
+
+Behavior:
+- On click:
+  → POST to /api/billing/create-checkout-session
+  → Redirect window.location.href = session.url
+
+Use fetch with credentials included.
+
+CREATE PAGE: client/src/pages/BillingSuccess.tsx
+Simple:
+“🎉 Your plan is upgraded successfully!”
+
+CREATE ROUTE:
+Add route for "/billing/success" in the router.
+
+Add UpgradeButton to pricing section AND user dashboard.
+
+================================================
+= 5) ENVIRONMENT VARIABLES ======================
+================================================
+
+Add placeholders (do NOT hardcode values):
+
+STRIPE_SECRET_KEY=""
+STRIPE_PUBLISHABLE_KEY=""
+STRIPE_WEBHOOK_SECRET=""
+STRIPE_PRICE_BASIC=""
+STRIPE_PRICE_PRO=""
+STRIPE_PRICE_BUSINESS=""
+DOMAIN="http://localhost:3000"
+
+================================================
+= 6) FINAL VALIDATION — VERY IMPORTANT ==========
+================================================
+AFTER YOU FINISH CODING:
+1. Start the app.
+2. Fix EVERY error (import errors, TS errors, missing types, missing folders).
+3. Ensure the server builds cleanly.
+4. Ensure frontend compiles cleanly.
+5. Ensure no route crashes.
+6. Ensure billing routes appear in logs.
+
+================================================
+= 7) FINAL OUTPUT ===============================
+================================================
+After everything is working:
+
+RETURN:
+- List of created files
+- List of modified files
+- Final folder structure
+- Confirmation server + frontend builds cleanly
+
+DO NOT STOP UNTIL EVERYTHING WORKS.
