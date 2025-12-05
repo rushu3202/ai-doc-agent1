@@ -8,6 +8,7 @@ import officeParser from "officeparser";
 import Tesseract from "tesseract.js";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated, optionalAuth } from "./replitAuth";
+import { billingRouter } from "./billing";
 
 const require = createRequire(import.meta.url);
 const pdfParse = require("pdf-parse");
@@ -171,6 +172,9 @@ export async function registerRoutes(
 ): Promise<Server> {
   // Set up authentication
   await setupAuth(app);
+
+  // Billing routes (protected)
+  app.use("/api/billing", isAuthenticated, billingRouter);
 
   // Auth routes
   app.get("/api/auth/user", isAuthenticated, async (req: Request, res: Response) => {

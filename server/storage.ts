@@ -5,12 +5,14 @@ import {
   users,
   documents,
   processResults,
+  billingRecords,
   type User,
   type UpsertUser,
   type InsertDocument,
   type SelectDocument,
   type InsertProcessResult,
   type SelectProcessResult,
+  type InsertBillingRecord,
 } from "@shared/schema";
 import type { Document, ProcessResult } from "@shared/schema";
 
@@ -20,6 +22,11 @@ export interface IStorage {
   upsertUser(user: UpsertUser): Promise<User>;
   updateUserOperations(userId: string, count: number): Promise<void>;
   updateUserSubscription(userId: string, tier: string, stripeCustomerId?: string, stripeSubscriptionId?: string): Promise<void>;
+  updateUserStripeInfo(userId: string, info: { stripeCustomerId?: string; stripeSubscriptionId?: string }): Promise<void>;
+  getUserByStripeCustomerId(stripeCustomerId: string): Promise<User | undefined>;
+  
+  // Billing operations
+  createBillingRecord(record: { userId: string; event: string; plan?: string; stripeEventId?: string }): Promise<void>;
   
   // Document operations
   getDocument(id: string): Promise<Document | undefined>;
@@ -95,6 +102,39 @@ export class DatabaseStorage implements IStorage {
     }
     
     await db.update(users).set(updateData).where(eq(users.id, userId));
+  }
+
+  async updateUserStripeInfo(userId: string, info: { stripeCustomerId?: string; stripeSubscriptionId?: string }): Promise<void> {
+    const updateData: Partial<UpsertUser> = {
+      updatedAt: new Date(),
+    };
+    
+    if (info.stripeCustomerId) {
+      updateData.stripeCustomerId = info.stripeCustomerId;
+    }
+    if (info.stripeSubscriptionId) {
+      updateData.stripeSubscriptionId = info.stripeSubscriptionId;
+    }
+    
+    await db.update(users).set(updateData).where(eq(users.id, userId));
+  }
+
+  async getUserByStripeCustomerId(stripeCustomerId: string): Promise<User | undefined> {
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.stripeCustomerId, stripeCustomerId));
+    return user;
+  }
+
+  // Billing operations
+  async createBillingRecord(record: { userId: string; event: string; plan?: string; stripeEventId?: string }): Promise<void> {
+    await db.insert(billingRecords).values({
+      userId: record.userId,
+      event: record.event,
+      plan: record.plan || null,
+      stripeEventId: record.stripeEventId || null,
+    });
   }
 
   // Document operations

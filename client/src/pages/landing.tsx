@@ -40,27 +40,24 @@ const plans = [
     price: "9",
     description: "For individuals who need more power",
     features: ["100 operations per month", "All file formats", "All AI operations", "Export to all formats", "Priority processing"],
-    buttonText: "Coming Soon",
+    buttonText: "Sign Up for Basic",
     popular: false,
-    disabled: true,
   },
   {
     name: "Pro",
     price: "29",
     description: "For professionals and teams",
     features: ["500 operations per month", "All file formats", "All AI operations", "Export to all formats", "Priority support", "Custom templates"],
-    buttonText: "Coming Soon",
+    buttonText: "Sign Up for Pro",
     popular: true,
-    disabled: true,
   },
   {
     name: "Business",
     price: "79",
     description: "For organizations with high volume needs",
     features: ["Unlimited operations", "All file formats", "All AI operations", "Export to all formats", "24/7 support", "Custom integrations", "Team management"],
-    buttonText: "Coming Soon",
+    buttonText: "Sign Up for Business",
     popular: false,
-    disabled: true,
   },
 ];
 
@@ -165,15 +162,10 @@ export default function LandingPage() {
                     <Button 
                       className="mt-6 w-full" 
                       variant={plan.popular ? "default" : "outline"}
-                      disabled={plan.disabled}
-                      asChild={!plan.disabled}
+                      asChild
                       data-testid={`button-plan-${plan.name.toLowerCase()}`}
                     >
-                      {plan.disabled ? (
-                        <span>{plan.buttonText}</span>
-                      ) : (
-                        <a href="/api/login">{plan.buttonText}</a>
-                      )}
+                      <a href="/api/login">{plan.buttonText}</a>
                     </Button>
                   </CardContent>
                 </Card>

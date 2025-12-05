@@ -18,10 +18,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/useAuth";
-import { LogIn, LogOut, User as UserIcon } from "lucide-react";
+import { LogIn, LogOut, User as UserIcon, CreditCard } from "lucide-react";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
 import LandingPage from "@/pages/landing";
+import BillingSuccess from "@/pages/BillingSuccess";
+import Pricing from "@/pages/Pricing";
 import type { Document, DocumentHistoryItem } from "@shared/schema";
 
 function AuthenticatedApp() {
@@ -133,6 +135,14 @@ function AuthenticatedApp() {
                   <DropdownMenuItem className="text-xs text-muted-foreground" disabled>
                     <span className="capitalize">{user?.subscriptionTier || "free"}</span> plan
                   </DropdownMenuItem>
+                  {(user?.subscriptionTier === "free" || !user?.subscriptionTier) && (
+                    <DropdownMenuItem asChild>
+                      <a href="/pricing" data-testid="link-upgrade">
+                        <CreditCard className="mr-2 h-4 w-4" />
+                        Upgrade Plan
+                      </a>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem asChild>
                     <a href="/api/logout" data-testid="link-logout">
@@ -152,6 +162,12 @@ function AuthenticatedApp() {
                   setActiveDocument={setActiveDocument}
                   onDocumentUploaded={handleDocumentUploaded}
                 />
+              </Route>
+              <Route path="/billing/success">
+                <BillingSuccess />
+              </Route>
+              <Route path="/pricing">
+                <Pricing />
               </Route>
               <Route component={NotFound} />
             </Switch>
@@ -174,7 +190,16 @@ function AppContent() {
   }
 
   if (!user) {
-    return <LandingPage />;
+    return (
+      <Switch>
+        <Route path="/billing/success">
+          <BillingSuccess />
+        </Route>
+        <Route>
+          <LandingPage />
+        </Route>
+      </Switch>
+    );
   }
 
   return <AuthenticatedApp />;

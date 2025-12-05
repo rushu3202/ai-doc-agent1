@@ -150,8 +150,8 @@ billingRouter.get("/subscription", async (req: Request, res: Response) => {
       subscription: {
         id: subscription.id,
         status: subscription.status,
-        currentPeriodEnd: subscription.current_period_end,
-        cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        currentPeriodEnd: (subscription as any).current_period_end,
+        cancelAtPeriodEnd: (subscription as any).cancel_at_period_end,
       },
       tier: dbUser.subscriptionTier,
       operationsUsed: dbUser.operationsUsed,

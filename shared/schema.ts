@@ -249,6 +249,19 @@ export const templateProcessResultSchema = z.object({
 
 export type TemplateProcessResult = z.infer<typeof templateProcessResultSchema>;
 
+// Billing records table
+export const billingRecords = pgTable("billing_records", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id),
+  event: varchar("event").notNull(),
+  plan: varchar("plan"),
+  stripeEventId: varchar("stripe_event_id"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export type InsertBillingRecord = typeof billingRecords.$inferInsert;
+export type SelectBillingRecord = typeof billingRecords.$inferSelect;
+
 // Subscription plans
 export const subscriptionPlans = {
   free: { name: "Free", price: 0, operationsLimit: 20 },
