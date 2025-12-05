@@ -1,6 +1,5 @@
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
-import { createRequire } from "module";
 import multer from "multer";
 import mammoth from "mammoth";
 import * as XLSX from "xlsx";
@@ -10,8 +9,9 @@ import { storage } from "./storage";
 import { setupAuth, isAuthenticated, optionalAuth } from "./replitAuth";
 import { billingRouter } from "./billing";
 
-const require = createRequire(import.meta.url);
-const pdfParse = require("pdf-parse");
+// Import pdf-parse with type assertion for bundler compatibility
+import * as pdfParseModule from "pdf-parse";
+const pdfParse = (pdfParseModule as any).default || pdfParseModule;
 import {
   summarizeDocument,
   rewriteText,
